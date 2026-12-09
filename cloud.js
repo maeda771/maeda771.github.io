@@ -22,15 +22,15 @@
       if(!globalThis.supabase?.createClient)await new Promise((resolve,reject)=>{let script=document.createElement('script');script.src=sdk;script.onload=resolve;script.onerror=()=>{script.remove();reject(Error('クラウド用ライブラリを読み込めませんでした'));};document.head.append(script);});
       client=globalThis.supabase.createClient(URL,PUBLIC_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storageKey:'mogumogu-cloud-auth-v1'}});
       session=check(await client.auth.getSession()).session;
-      client.auth.onAuthStateChange((_event,s)=>{session=s;ui();if(!s)status('クラウド未接続');else schedule();});
+      client.auth.onAuthStateChange((_event,s)=>{session=s;ui();window.mogumoguSync?.authChanged();if(!s)status('クラウド未接続');else schedule();});
       ui();return client;
     })().catch(e=>{loading=null;client=null;throw e;});
     return loading;
   }
-  function schedule(){clearTimeout(timer);if(busy){again=true;return;}if(!prefs.enabled||document.body.classList.contains('locked'))return;timer=setTimeout(()=>sync(false),700);}
+  function schedule(){clearTimeout(timer);if(busy){again=true;return;}if(window.mogumoguSync?.active()||!prefs.enabled||document.body.classList.contains('locked'))return;timer=setTimeout(()=>sync(false),700);}
   async function sync(force=false){
     if(busy){again=true;return;}
-    if(!prefs.enabled||document.body.classList.contains('locked'))return;
+    if(window.mogumoguSync?.active()||!prefs.enabled||document.body.classList.contains('locked'))return;
     busy=true;ui();
     try{
       await connect();if(!enabled()){status('クラウドに再ログインしてください');return;}
@@ -42,7 +42,7 @@
       if(!force&&serialized===lastSent)return;
       status('自動共有中…');
       const row=check(await client.from('mogumogu_share').select('device_id,revision,updated_at').eq('user_id',owner).maybeSingle());
-      if(!enabled()||session.user.id!==owner||document.body.classList.contains('locked'))return;
+      if(window.mogumoguSync?.active()||!enabled()||session.user.id!==owner||document.body.classList.contains('locked'))return;
       if(localStorage.getItem(KEY)!==raw){again=true;return;}
       if(row&&row.device_id!==id){setPrefs({...prefs,enabled:false});throw Error('別の端末が共有元です。古いデータで上書きしないよう停止しました。');}
       const revision=crypto.randomUUID(), updated_at=new Date().toISOString();
@@ -59,12 +59,12 @@
     try{await connect();const data=check(await client.auth.signInWithPassword({email:el('cloudEmail').value.trim(),password:el('cloudPassword').value}));session=data.session;lastSent='';status(enabled()?'自動共有を再開します':'認証成功。自動共有はまだ開始していません。');}
     catch(err){status('ログインできませんでした：'+err.message);}finally{el('cloudPassword').value='';if(button)button.disabled=false;busy=false;ui();schedule();}
   });
-  el('cloudEnable').onclick=()=>{if(busy||!session)return;if(!confirm('この端末の食事・栄養・在庫などの情報をクラウドへ自動共有しますか？（直近30日の食事記録を含みます）'))return;try{device();setPrefs({enabled:true,owner:session.user.id});lastSent='';ui();sync(true);}catch(e){status(e.message);}};
+  el('cloudEnable').onclick=()=>{if(window.mogumoguSync?.active()){status('完全同期を使用中です。共有設定は完全同期側で操作してください。');return;}if(busy||!session)return;if(!confirm('この端末の食事・栄養・在庫などの情報をクラウドへ自動共有しますか？（直近30日の食事記録を含みます）'))return;try{device();setPrefs({enabled:true,owner:session.user.id});lastSent='';ui();sync(true);}catch(e){status(e.message);}};
   el('cloudNow').onclick=()=>sync(true);
   el('cloudPause').onclick=()=>{if(busy)return;setPrefs({...prefs,enabled:false});clearTimeout(timer);lastSent='';ui();status('自動共有を停止しました。クラウドの既存データは残っています。');};
-  el('cloudLogout').onclick=async()=>{if(busy)return;busy=true;ui();try{setPrefs({...prefs,enabled:false});clearTimeout(timer);lastSent='';check(await client.auth.signOut({scope:'local'}));session=null;status('ログアウトしました。既存の共有データは残っています。');}catch(e){status(e.message);}finally{busy=false;ui();}};
-  el('cloudDelete').onclick=async()=>{if(busy||!session||!confirm('クラウドの共有データを削除し、自動共有を停止しますか？端末内の記録は消えません。'))return;busy=true;ui();try{setPrefs({...prefs,enabled:false});clearTimeout(timer);lastSent='';check(await client.from('mogumogu_share').delete().eq('user_id',session.user.id));status('クラウドの共有データを削除しました。');}catch(e){status('削除できませんでした：'+e.message);}finally{busy=false;ui();}};
-  window.mogumoguCloud={schedule};
+  el('cloudLogout').onclick=async()=>{if(busy)return;window.mogumoguSync?.stop();busy=true;ui();try{setPrefs({...prefs,enabled:false});clearTimeout(timer);lastSent='';check(await client.auth.signOut({scope:'local'}));session=null;status('ログアウトしました。既存の共有データは残っています。');}catch(e){status(e.message);}finally{busy=false;ui();}};
+  el('cloudDelete').onclick=async()=>{if(window.mogumoguSync?.active()){status('完全同期側の相談用データ共有を停止してから削除してください。');return;}if(busy||!session||!confirm('クラウドの共有データを削除し、自動共有を停止しますか？端末内の記録は消えません。'))return;busy=true;ui();try{setPrefs({...prefs,enabled:false});clearTimeout(timer);lastSent='';check(await client.from('mogumogu_share').delete().eq('user_id',session.user.id));status('クラウドの共有データを削除しました。');}catch(e){status('削除できませんでした：'+e.message);}finally{busy=false;ui();}};
+  window.mogumoguCloud={schedule,context:async()=>{await connect();return {client,session};},owner:()=>session?.user?.id,pauseLegacy:()=>{setPrefs({...prefs,enabled:false});clearTimeout(timer);lastSent='';ui();status('完全同期モードを使用中');}};
   window.addEventListener('online',schedule);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedule();});
   el('loginForm').addEventListener('submit',()=>queueMicrotask(schedule));

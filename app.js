@@ -11,7 +11,7 @@ db.fixedItems=Array.isArray(db.fixedItems)?db.fixedItems:[];
 let editingRecipe=null, editingRecord=null;
 let mode='ingredient',calendarMonth=dateNow().slice(0,7),selectedDay=dateNow(),petTimer;
 function notice(message){$('#notice').textContent=message;clearTimeout(notice.timer);notice.timer=setTimeout(()=>$('#notice').textContent='',4500)}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(db));queueMicrotask(()=>window.mogumoguCloud?.schedule());return true}catch(e){alert('保存できませんでした。ブラウザの保存容量や設定を確認してください。');return false}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(db));queueMicrotask(()=>{window.mogumoguCloud?.schedule();window.mogumoguSync?.schedule();});return true}catch(e){alert('保存できませんでした。ブラウザの保存容量や設定を確認してください。');return false}}
 function commit(next){let old=db;db=next;if(!save()){db=old;return false}render();return true}
 function catalog(){let m=new Map();for(const s of db.stocks){let k=s.name+'|'+s.unit;if(!m.has(k))m.set(k,{name:s.name,unit:s.unit,fixed:false})}for(const s of db.fixedItems){m.set(s.name+'|'+s.unit,{name:s.name,unit:s.unit,fixed:true})}return [...m.values()].sort((a,b)=>a.name.localeCompare(b.name,'ja'))}
 function foodKey(x){return x.name+'|'+x.unit}
@@ -50,7 +50,7 @@ function savingsSpent(records){return records.filter(r=>r.fund==='savings').redu
 function availableSavings(records,budget,month){return pastSavings(records,budget,month).total-savingsSpent(records)}
 function renderLuxury(){const list=db.records.filter(r=>r.fund==='savings').sort((a,b)=>b.date.localeCompare(a.date));$('#luxuryHistory').innerHTML=list.length?'<small>贅沢の履歴</small>'+list.map(r=>`<div class="item"><div class="info"><b>${esc(r.name)} ${money(r.cost)}</b><small>${esc(r.date)}</small></div><button data-lux-edit="${esc(r.id)}">編集</button><button class="danger" data-lux-delete="${esc(r.id)}">取り消す</button></div>`).join(''):'';fundHint()}
 function fundHint(){const old=db.records.find(r=>r.id===editingRecord);const balance=availableSavings(db.records,Number(db.budget),dateNow().slice(0,7))+(old?.fund==='savings'?Number(old.cost):0);$('#fundHint').textContent=$('#fundSource').value==='savings'?'使える節約貯金：'+money(Math.max(0,balance))+'（普段の予算には加算しません）':''}
-function render(){renderStocks();renderRecipes();renderRecipeSelect();refreshRows();renderRecords();renderHome();renderMonthlyStats();preview();$('#dailyBudget').value=db.budget;nrender()}
+function render(){renderStocks();renderRecipes();renderRecipeSelect();refreshRows();renderRecords();renderHome();renderMonthlyStats();preview();$('#dailyBudget').value=db.budget;nrender();if(typeof planRender==='function')planRender()}
 const petMotions={idle:[1,6,240],blink:[4,6,120],eat:['eat',6,260],run:[6,8,95],scratch:[0,6,170],rub:[0,6,220],happy:[10,5,150],ball:['ball',6,400],curious:[8,8,220],butterfly:[11,8,240]};
 let petFrameTimer,petCurrent='idle'; const petImages={};
 const petChoices=['blink','run','scratch','rub','happy','ball','butterfly','curious'];
@@ -90,6 +90,7 @@ function shiftMonth(n){let [y,m]=calendarMonth.split('-').map(Number),d=new Date
 init();
 ninit();
 initUpgrade();
+initPlanner();
 
 const pastAmounts={"07": [null, null, null, null, null, 268, 219, 231, 424, 242, 112, 198, 380, 381, 256, 80, 694, 160, 138, 279, 118, 157, 95, 16, 63, 190, 158, 204, 150, 989, 263], "08": [213, 298, 414, 323, 153, 209, 171, null, 61, null, null, null, null, null, null, null, null, null, null, null, 82, 126, 171, 258, 280, 152, null, 595, 157, 303, 150], "09": [190, 757, 182, 270, null, 95, 227, 205, 358, 271, 178, 188, 243, 174, 467, 267, 319, 186, 192, 269, 445, 339, 184, 271, 119, 294, 275, 221, 307, 186], "10": [124, 229, 808, 165, 200, 364, 119, 100, 120, 112, 437, 362, 369, 341, 413, 239, 269, 341, 227, 246, 332, 135, 101, 220, 185, 318, 557, 261, 201, 149, 262]};
 $('#importPast').onclick=()=>{const candidates=Object.entries(pastAmounts).flatMap(([m,amounts])=>amounts.flatMap((cost,i)=>cost===null?[]:[{date:`2026-${m}-${String(i+1).padStart(2,'0')}`,cost}]));const add=candidates.filter(x=>!db.records.some(r=>r.date===x.date));const skipped=candidates.length-add.length;const total=add.reduce((n,x)=>n+x.cost,0);if(!add.length){$('#importPastResult').textContent='追加対象はありません（既存記録あり）。';return}if(!confirm(`${add.length}日分（${money(total)}）を追加します。既存記録のある${skipped}日はスキップします。よろしいですか？`))return;const next=structuredClone(db);for(const x of add)next.records.push({id:uid(),date:x.date,meal:'その他',name:'過去の食費（日別合計）',cost:x.cost,ingredients:[],used:[],mode:'direct',created:Date.now()});if(commit(next)){$('#importPastResult').textContent=`${add.length}日分（${money(total)}）追加、${skipped}日分スキップ`;notice('過去の食費を取り込みました 🐾')}};
