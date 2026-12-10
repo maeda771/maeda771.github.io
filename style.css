@@ -45,3 +45,12 @@ header #headerShare{margin-left:auto;flex-shrink:0;white-space:nowrap;padding:8p
 /* 献立 Ver.9 */
 #plans [hidden],#settings [hidden]{display:none!important}
 #plans .row{flex-wrap:wrap;gap:6px}#planDay{width:auto;min-width:125px;flex:1}#planView{width:auto}#planEditor label{display:block;margin:9px 0}#planEditor input,#planEditor textarea,#planEditor select{max-width:100%}#planEditor .ingredient{margin:6px 0}.plan-meal{border-top:1px solid #dce6ef;margin-top:12px;padding-top:8px}.plan-meal h3{font-size:1rem;margin:5px 0}.plan-item{background:#f3f8fc;border-radius:12px;padding:12px;margin:8px 0;overflow-wrap:anywhere}.plan-item p{margin:6px 0}.plan-item .row{margin-top:8px}.plan-table-wrap{overflow-x:auto}.plan-table{width:100%;border-collapse:collapse;font-size:.85rem}.plan-table th,.plan-table td{text-align:left;padding:7px 4px;border-bottom:1px solid #e0e7ef}.plan-table td:not(:first-child){text-align:right}#planShopping{line-height:1.8}
+
+/* Ver.9.1: recipe save dialog */
+.plan-save-dialog{box-sizing:border-box;width:min(92vw,540px);max-height:85dvh;overflow:auto;border:1px solid #cbdbe7;border-radius:20px;padding:20px;background:#fff;color:inherit;}
+.plan-save-dialog::backdrop{background:rgba(35,52,70,.36)}
+.plan-save-dialog .row{flex-wrap:wrap}
+.plan-save-dialog #planSaveError:not(:empty){color:#a53939}
+
+/* Ver.9.2: per-ingredient price, below each input row for narrow screens. */
+.ingredient-price{grid-column:1/-1;justify-self:end;text-align:right;font-size:13px;font-weight:700;color:#416d94;line-height:1.35;padding:0 2px 3px;overflow-wrap:anywhere;max-width:100%}
