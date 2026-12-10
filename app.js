@@ -42,7 +42,7 @@ function stockKind(){const fixed=$('#stockKind').value==='fixed';$('#stockQtyBox
 function renderStocks(){categorizedStocks()}
 function options(selected=''){return groupedOptions(selected,false,true)}
 function addRow(target,selected='',qty=''){let el=document.createElement('div');el.className='ingredient';el.innerHTML=`<select class="ingName" aria-label="食材" required>${options(selected)}</select><input class="ingQty" type="number" min="0.001" step="any" placeholder="使用量" aria-label="使用量" value="${esc(qty)}" required><button type="button" aria-label="この食材を削除">×</button>`;el.querySelector('button').onclick=()=>{el.remove();preview()};el.querySelectorAll('select,input').forEach(x=>{x.addEventListener('input',preview);x.addEventListener('change',preview)});$(target).append(el);if(selected&&!el.querySelector("select").value){el.querySelector("select").add(new Option(selected,selected));el.querySelector("select").value=selected}preview()}
-function refreshRows(){for(const s of $$('.ingName')){let v=s.value;s.innerHTML=options(v);if(v&&!Array.from(s.options).some(o=>o.value===v))s.add(new Option(v.replace("|","（")+"）・登録なし",v));s.value=v}}
+function refreshRows(){for(const s of $$('.ingName')){let v=s.value;s.innerHTML=options(v);if(v&&!Array.from(s.options).some(o=>o.value===v))s.add(new Option(v.replace("|","（")+"） ※",v));s.value=v}}
 function rows(selector){return $$(selector+' .ingredient').map(el=>{let key=el.querySelector('select').value;let pos=key.lastIndexOf('|');return {name:pos>=0?key.slice(0,pos):'',unit:pos>=0?key.slice(pos+1):'',qty:Number(el.querySelector('input').value)}})}
 function checkRows(items){if(!items.length||items.some(i=>!i.name||!i.unit||!(i.qty>0)))return false;return true}
 function renderRecipes(){const html=db.recipes.map(r=>{let q=estimate(r.ingredients);return `<div class="item"><div class="info"><b>${esc(r.name)}</b><small>${ingredientPriceList(r.ingredients)}</small><small>${q.missing.length?'単価不明：'+esc(q.missing.join('、')):'現在の材料費：約'+money(q.total)}</small><small class="recipe-nutrition">${esc(ncompact(r.ingredients))}</small>${r.memo?`<small class="recipe-memo">${esc(r.memo)}</small>`:""}</div><div class="row"><button data-edit-recipe="${esc(r.id)}">編集</button><button data-use-recipe="${esc(r.id)}">食事に記録</button><button class="danger" data-delete-recipe="${esc(r.id)}">削除</button></div></div>`}).join('');$('#recipeList').innerHTML=html||'<div class="empty">まだレシピはありません。よく作る料理を保存してね。</div>'}
@@ -67,7 +67,7 @@ function savingsSpent(records){return records.filter(r=>r.fund==='savings').redu
 function availableSavings(records,budget,month){return pastSavings(records,budget,month).total-savingsSpent(records)}
 function renderLuxury(){const list=db.records.filter(r=>r.fund==='savings').sort((a,b)=>b.date.localeCompare(a.date));$('#luxuryHistory').innerHTML=list.length?'<small>贅沢の履歴</small>'+list.map(r=>`<div class="item"><div class="info"><b>${esc(r.name)} ${money(r.cost)}</b><small>${esc(r.date)}</small></div><button data-lux-edit="${esc(r.id)}">編集</button><button class="danger" data-lux-delete="${esc(r.id)}">取り消す</button></div>`).join(''):'';fundHint()}
 function fundHint(){const old=db.records.find(r=>r.id===editingRecord);const balance=availableSavings(db.records,Number(db.budget),dateNow().slice(0,7))+(old?.fund==='savings'?Number(old.cost):0);$('#fundHint').textContent=$('#fundSource').value==='savings'?'使える節約貯金：'+money(Math.max(0,balance))+'（普段の予算には加算しません）':''}
-function render(){renderStocks();renderRecipes();renderRecipeSelect();refreshRows();renderRecords();renderHome();renderMonthlyStats();preview();$('#dailyBudget').value=db.budget;nrender();if(typeof planRender==='function')planRender()}
+function render(){renderStocks();renderRecipes();renderRecipeSelect();refreshRows();renderRecords();renderHome();renderMonthlyStats();preview();$('#dailyBudget').value=db.budget;nrender();if(typeof planRender==='function')planRender();if(typeof memo94Render==='function')memo94Render()}
 const petMotions={idle:[1,6,240],blink:[4,6,120],eat:['eat',6,260],run:[6,8,95],scratch:[0,6,170],rub:[0,6,220],happy:[10,5,150],ball:['ball',6,400],curious:[8,8,220],butterfly:[11,8,240]};
 let petFrameTimer,petCurrent='idle'; const petImages={};
 const petChoices=['blink','run','scratch','rub','happy','ball','butterfly','curious'];
@@ -107,4 +107,5 @@ init();
 ninit();
 initUpgrade();
 initPlanner();
+memo94Init();
 
