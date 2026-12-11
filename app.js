@@ -8,7 +8,7 @@ const fresh=()=>({stocks:[],fixedItems:[],recipes:[],records:[],budget:300});
 function valid(d){return d&&Array.isArray(d.stocks)&&Array.isArray(d.recipes)&&Array.isArray(d.records)&&Number(d.budget)>0}
 let db;try{db=JSON.parse(localStorage.getItem(KEY));if(!valid(db))db=fresh()}catch{db=fresh()}
 db.fixedItems=Array.isArray(db.fixedItems)?db.fixedItems:[];
-let editingRecipe=null, editingRecord=null;
+let editingRecipe=null, editingRecord=null, copiedMealName=null;
 let mode='ingredient',calendarMonth=dateNow().slice(0,7),selectedDay=dateNow(),petTimer;
 function notice(message){$('#notice').textContent=message;clearTimeout(notice.timer);notice.timer=setTimeout(()=>$('#notice').textContent='',4500)}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(db));queueMicrotask(()=>{window.mogumoguCloud?.schedule();window.mogumoguSync?.schedule();});return true}catch(e){alert('保存できませんでした。ブラウザの保存容量や設定を確認してください。');return false}}
@@ -40,12 +40,64 @@ function taxAmount(price,rate){return Math.round(Number(price)*Number(rate))}
 function taxPreview(){let v=$('#stockPrice').value;$('#taxPreview').textContent=v===''?'—':($('#stockKind').value==='fixed'?Number((Number(v)*Number($('#stockTax').value)).toFixed(4))+'円 / 単位':money(taxAmount(v,$('#stockTax').value)))}
 function stockKind(){const fixed=$('#stockKind').value==='fixed';$('#stockQtyBox').classList.toggle('hidden',fixed);$('#stockDateBox').classList.toggle('hidden',fixed);$('#stockQty').required=!fixed;$('#stockDate').required=!fixed;$('#stockPriceLabel').textContent=fixed?'1単位あたりの金額（円）':'購入金額（円）';taxPreview()}
 function renderStocks(){categorizedStocks()}
-function options(selected=''){return groupedOptions(selected,false,true)}
-function addRow(target,selected='',qty=''){let el=document.createElement('div');el.className='ingredient';el.innerHTML=`<select class="ingName" aria-label="食材" required>${options(selected)}</select><input class="ingQty" type="number" min="0.001" step="any" placeholder="使用量" aria-label="使用量" value="${esc(qty)}" required><button type="button" aria-label="この食材を削除">×</button>`;el.querySelector('button').onclick=()=>{el.remove();preview()};el.querySelectorAll('select,input').forEach(x=>{x.addEventListener('input',preview);x.addEventListener('change',preview)});$(target).append(el);if(selected&&!el.querySelector("select").value){el.querySelector("select").add(new Option(selected,selected));el.querySelector("select").value=selected}preview()}
-function refreshRows(){for(const s of $$('.ingName')){let v=s.value;s.innerHTML=options(v);if(v&&!Array.from(s.options).some(o=>o.value===v))s.add(new Option(v.replace("|","（")+"） ※",v));s.value=v}}
-function rows(selector){return $$(selector+' .ingredient').map(el=>{let key=el.querySelector('select').value;let pos=key.lastIndexOf('|');return {name:pos>=0?key.slice(0,pos):'',unit:pos>=0?key.slice(pos+1):'',qty:Number(el.querySelector('input').value)}})}
+function ingredientOptions(select, selected, query) {
+  select.innerHTML=groupedOptions(selected,false,true);
+  const choices=Array.from(select.options).slice(1);
+  const matching=query.trim().toLowerCase();
+  for(const option of choices){
+    if(option.value!==selected&&!option.value.slice(0,option.value.lastIndexOf('|')).toLowerCase().includes(matching))option.remove();
+  }
+  for(const group of select.querySelectorAll('optgroup')){
+    if(!group.children.length)group.remove();
+  }
+  if(selected&&!choices.some(option=>option.value===selected)){
+    select.add(new Option(selected.replace('|','（')+'） ※',selected));
+  }
+  if(!matching){
+    const available=new Map(choices.map(option=>[option.value,option]));
+    const recent=document.createElement('optgroup');
+    recent.label='最近使った食材';
+    const seen=new Set();
+    const records=[...db.records].sort((a,b)=>b.date.localeCompare(a.date)||(b.created||0)-(a.created||0));
+    for(const record of records){
+      for(const item of record.ingredients||[]){
+        const key=foodKey(item);
+        if(available.has(key)&&!seen.has(key)&&seen.size<5){
+          recent.append(available.get(key));
+          seen.add(key);
+        }
+      }
+      if(seen.size===5)break;
+    }
+    if(recent.children.length)select.insertBefore(recent,select.children[1]||null);
+  }
+  select.value=selected;
+}
+function addIngredientSearch(row, selected) {
+  const search=document.createElement('input');
+  search.type='search';
+  search.className='ingredient-search';
+  search.placeholder='食材名で絞り込む';
+  search.setAttribute('aria-label','食材名で絞り込む');
+  const select=row.querySelector('select');
+  search.onkeydown=event=>{
+    if(event.key==='Enter'){event.preventDefault();select.focus();}
+  };
+  row.prepend(search);
+  search.oninput=event=>{
+    event.stopPropagation();
+    ingredientOptions(select,select.value,search.value);
+  };
+  ingredientOptions(select,selected,'');
+}
+
+function addRow(target,selected='',qty=''){let el=document.createElement('div');el.className='ingredient';el.innerHTML=`<select class="ingName" aria-label="食材" required></select><input class="ingQty" type="number" min="0.001" step="any" placeholder="使用量" aria-label="使用量" value="${esc(qty)}" required><button type="button" aria-label="この食材を削除">×</button>`;el.querySelector('button').onclick=()=>{el.remove();preview()};el.querySelectorAll('select,input').forEach(x=>{x.addEventListener('input',preview);x.addEventListener('change',preview)});addIngredientSearch(el,selected);$(target).append(el);preview()}
+function refreshRows(){for(const select of $$('.ingredient select')){
+  ingredientOptions(select,select.value,select.closest('.ingredient').querySelector('.ingredient-search').value);
+}}
+function rows(selector){return $$(selector+' .ingredient').map(el=>{let key=el.querySelector('select').value;let pos=key.lastIndexOf('|');return {name:pos>=0?key.slice(0,pos):'',unit:pos>=0?key.slice(pos+1):'',qty:Number(el.querySelector('input[type=number]').value)}})}
 function checkRows(items){if(!items.length||items.some(i=>!i.name||!i.unit||!(i.qty>0)))return false;return true}
-function renderRecipes(){const html=db.recipes.map(r=>{let q=estimate(r.ingredients);return `<div class="item"><div class="info"><b>${esc(r.name)}</b><small>${ingredientPriceList(r.ingredients)}</small><small>${q.missing.length?'単価不明：'+esc(q.missing.join('、')):'現在の材料費：約'+money(q.total)}</small><small class="recipe-nutrition">${esc(ncompact(r.ingredients))}</small>${r.memo?`<small class="recipe-memo">${esc(r.memo)}</small>`:""}</div><div class="row"><button data-edit-recipe="${esc(r.id)}">編集</button><button data-use-recipe="${esc(r.id)}">食事に記録</button><button class="danger" data-delete-recipe="${esc(r.id)}">削除</button></div></div>`}).join('');$('#recipeList').innerHTML=html||'<div class="empty">まだレシピはありません。よく作る料理を保存してね。</div>'}
+function renderRecipes(){const query=$('#recipeSearch').value.trim().toLowerCase();const html=db.recipes.filter(r=>[r.name,...r.ingredients.map(i=>i.name)].some(name=>name.toLowerCase().includes(query))).map(r=>{let q=estimate(r.ingredients);return `<div class="item"><div class="info"><b>${esc(r.name)}</b><small>${ingredientPriceList(r.ingredients)}</small><small>${q.missing.length?'単価不明：'+esc(q.missing.join('、')):'現在の材料費：約'+money(q.total)}</small><small class="recipe-nutrition">${esc(ncompact(r.ingredients))}</small>${r.memo?`<small class="recipe-memo">${esc(r.memo)}</small>`:""}</div><div class="row"><button data-edit-recipe="${esc(r.id)}">編集</button><button data-use-recipe="${esc(r.id)}">食事に記録</button><button class="danger" data-delete-recipe="${esc(r.id)}">削除</button></div></div>`}).join('');$('#recipeList').innerHTML=html||'<div class="empty">'+(query?'該当するレシピがありません':'まだレシピはありません')+'</div>'}
 function renderRecipeSelect(){const prev=$('#recordRecipe').value;$('#recordRecipe').innerHTML='<option value="">レシピを選択</option>'+db.recipes.map(r=>`<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('');if(db.recipes.some(r=>r.id===prev))$('#recordRecipe').value=prev}
 function setMode(m){if(editingRecord&&db.records.find(r=>r.id===editingRecord)?.batchId&&m!=='direct'){alert('作り置きの記録は直接入力のまま編集してください');return}mode=m;$$('[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===m));for(const name of ['ingredient','recipe','direct']){$('#'+name+'Fields').classList.toggle('hidden',name!==m);$$('#'+name+'Fields input,#'+name+'Fields select').forEach(x=>x.disabled=name!==m)}if(m==='ingredient'&&!$('#quickRows').children.length)addRow('#quickRows');preview()}
 function restored(next,r){for(const u of r?.used||[]){const lot=next.stocks.find(s=>s.id===u.stockId);if(lot)lot.remaining=Math.min(Number(lot.qty),Number((Number(lot.remaining)+Number(u.qty)).toFixed(8)))}return next}
@@ -54,10 +106,29 @@ function estimate(items){const q=ingredientPrices(items,true);return {total:q.to
 function preview(){npreview();showIngredientPrices('#ingredientRows',rows('#ingredientRows'));const previous=db.records.find(r=>r.id===editingRecord);withDB(restored(structuredClone(db),previous),()=>{for(const selector of ['#quickRows','#mealRecipeRows'])showIngredientPrices(selector,rows(selector));});const ri=rows('#ingredientRows').filter(i=>i.name&&i.qty>0);const est=estimate(ri);$('#recipeCost').textContent=ri.length?'材料費の目安：'+money(est.total)+(est.missing.length?'（単価不明：'+est.missing.join('、')+'）':'')+' ／ 1日予算 '+money(db.budget):'材料と分量を入力すると金額が表示されます';let items=mode==='recipe'?rows('#mealRecipeRows'):rows('#quickRows');const out=mode==='recipe'?$('#recipePreview'):$('#quickPreview');if(!checkRows(items)){out.textContent='食材と使用量を入力してね';return}let old=db.records.find(r=>r.id===editingRecord);let q=withDB(restored(structuredClone(db),old),()=>quote(items));out.textContent=q.error||(q.need.length?'⚠ 在庫不足：'+q.need.join('、'):'税込の食費：約'+money(q.total)+(old&&JSON.stringify(items)===JSON.stringify(old.ingredients)?'（分量が同じ場合は記録済み '+money(old.cost)+' を維持）':''));}
 function loadRows(target,items){$(target).innerHTML='';for(const i of items)addRow(target,foodKey(i),i.qty);if(!items.length&&target!=='#mealRecipeRows')addRow(target)}
 function loadMealRecipe(){let r=db.recipes.find(r=>r.id===$('#recordRecipe').value);loadRows('#mealRecipeRows',r?.ingredients||[]);preview()}
-function resetRecipe(){editingRecipe=null;$('#recipeName').value='';$('#recipeMemo').value='';$('#recipeHeading').textContent='レシピを保存';$('#recipeSave').textContent='レシピを保存';$('#recipeCancel').classList.add('hidden');loadRows('#ingredientRows',[])}
-function resetRecord(){editingRecord=null;nset('directN');if($('#nRememberDirect'))$('#nRememberDirect').checked=false;if($('#nDirectPreset'))$('#nDirectPreset').value='';$('#fundSource').value='normal';fundHint();$('#recordHeading').textContent='食事を記録';$('#recordSave').textContent='この食事を記録する 🐾';$('#recordCancel').classList.add('hidden');$('#recordDate').value=dateNow();$('#directName').value='';$('#directPrice').value='';$('#recordRecipe').value='';$('#mealRecipeRows').innerHTML='';loadRows('#quickRows',[]);setMode('ingredient')}
+function resetRecipe(){editingRecipe=null;$('#recipeName').value='';$('#recipeMemo').value='';$('#recipeHeading').textContent='レシピを保存';$('#recipeSave').textContent='レシピを保存';$('#recipeEditor').hidden=true;loadRows('#ingredientRows',[])}
+function resetRecord(){editingRecord=null;copiedMealName=null;nset('directN');if($('#nRememberDirect'))$('#nRememberDirect').checked=false;if($('#nDirectPreset'))$('#nDirectPreset').value='';$('#fundSource').value='normal';fundHint();$('#recordHeading').textContent='食事を記録';$('#recordSave').textContent='この食事を記録する 🐾';$('#recordCancel').classList.add('hidden');$('#recordDate').value=dateNow();$('#directName').value='';$('#directPrice').value='';$('#recordRecipe').value='';$('#mealRecipeRows').innerHTML='';loadRows('#quickRows',[]);setMode('ingredient')}
 function editRecord(id){const r=db.records.find(x=>x.id===id);if(!r)return;resetRecord();editingRecord=id;switchTab('records');$('#recordHeading').textContent='食事記録を編集';$('#recordSave').textContent='変更を保存';$('#recordCancel').classList.remove('hidden');$('#recordDate').value=r.date;$('#meal').value=r.meal;$('#fundSource').value=r.fund==='savings'?'savings':'normal';fundHint();if(r.mode==='direct'){setMode('direct');$('#directName').value=r.name;$('#directPrice').value=r.cost;nset('directN',r.nutrition?.values||{});$('#directNutrition').open=true}else{setMode('ingredient');loadRows('#quickRows',r.ingredients||[])}$('#recordForm').scrollIntoView({block:'start'});preview()}
-function renderRecords(){const month=$('#filterMonth').value;let list=[...db.records].filter(r=>!month||r.date.startsWith(month)).sort((a,b)=>b.date.localeCompare(a.date)||(b.created||0)-(a.created||0));$('#recordList').innerHTML=list.map(r=>`<div class="item"><div class="info"><b>${esc(r.name)} — ${money(r.cost)}</b><small>${esc(r.date)}・${esc(r.meal)}・${r.fund==='savings'?'節約貯金・':''}${r.mode==='direct'?'直接入力':r.mode==='ingredient'?'食材から':'レシピから'}</small></div><div class="row"><button data-edit-record="${esc(r.id)}">編集</button><button class="danger" data-delete-record="${esc(r.id)}">取り消す</button></div></div>`).join('')||'<div class="empty">この月の食事記録はありません</div>'}
+function copyRecord(id) {
+  const record=db.records.find(item=>item.id===id);
+  if(!record||record.batchId)return;
+  resetRecord();
+  switchTab('records');
+  $('#meal').value=record.meal;
+  if(record.mode==='direct'){
+    setMode('direct');
+    $('#directName').value=record.name;
+    $('#directPrice').value=record.cost;
+    nset('directN',record.nutrition?.values||{});
+    $('#directNutrition').open=true;
+  }else{
+    copiedMealName=record.mode==='recipe'?record.name:null;
+    loadRows('#quickRows',record.ingredients||[]);
+  }
+  $('#recordForm').scrollIntoView({block:'start'});
+  notice('食事の内容をコピーしました');
+}
+function renderRecords(){const month=$('#filterMonth').value;let list=[...db.records].filter(r=>!month||r.date.startsWith(month)).sort((a,b)=>b.date.localeCompare(a.date)||(b.created||0)-(a.created||0));$('#recordList').innerHTML=list.map(r=>`<div class="item"><div class="info"><b>${esc(r.name)} — ${money(r.cost)}</b><small>${esc(r.date)}・${esc(r.meal)}・${r.fund==='savings'?'節約貯金・':''}${r.mode==='direct'?'直接入力':r.mode==='ingredient'?'食材から':'レシピから'}</small></div><div class="row"><button data-edit-record="${esc(r.id)}">編集</button>${!r.batchId&&(r.mode==='direct'||r.ingredients?.length)?`<button data-copy-record="${esc(r.id)}">内容をコピー</button>`:''}<button class="danger" data-delete-record="${esc(r.id)}">取り消す</button></div></div>`).join('')||'<div class="empty">この月の食事記録はありません</div>'}
 function renderCalendar(){const [y,m]=calendarMonth.split('-').map(Number),start=new Date(y,m-1,1).getDay(),end=new Date(y,m,0).getDate();$('#calTitle').textContent=`${y}年${m}月`;let html=['日','月','火','水','木','金','土'].map(d=>`<div class="calhead">${d}</div>`).join('')+'<div class="calday blank"></div>'.repeat(start);for(let d=1;d<=end;d++){let day=calendarMonth+'-'+String(d).padStart(2,'0');let rs=db.records.filter(r=>r.date===day);let sum=rs.reduce((n,r)=>n+Number(r.cost),0);html+=`<button type="button" data-cal="${day}" class="calday ${day===dateNow()?'today':''} ${day===selectedDay?'selected':''}">${d}${rs.length?`<strong>${money(sum)}</strong>`:''}</button>`}$('#calendar').innerHTML=html;let selected=db.records.filter(r=>r.date===selectedDay);$('#calDetail').innerHTML=`<b>${esc(selectedDay)}</b>：${selected.length?selected.map(r=>`${r.fund==='savings'?'【贅沢】':''}${esc(r.meal)} ${esc(r.name)} ${money(r.cost)}`).join(' ／ '):'記録なし'}`}
 function pastSavings(records,budget,month){records=records.filter(r=>r.fund!=="savings");const totals={};for(const r of records){const m=r.date.slice(0,7);if(m<month)totals[m]=(totals[m]||0)+Number(r.cost)}return {count:Object.keys(totals).length,total:Object.entries(totals).reduce((n,[m,c])=>n+budget*new Date(+m.slice(0,4),+m.slice(5),0).getDate()-c,0)}}
 function monthlyStats(records,budget,today){records=records.filter(r=>r.fund!=="savings");const current=today.slice(0,7), totals=new Map();for(const r of records){if(r.date>today)continue;const m=r.date.slice(0,7);totals.set(m,(totals.get(m)||0)+Number(r.cost))}if(!totals.has(current))totals.set(current,0);return [...totals].sort((a,b)=>b[0].localeCompare(a[0])).map(([month,cost])=>{const days=month===current?Number(today.slice(8)):new Date(+month.slice(0,4),+month.slice(5),0).getDate();return {month,cost,days,balance:budget*days-cost,average:cost/days,current:month===current}})}
@@ -67,7 +138,7 @@ function savingsSpent(records){return records.filter(r=>r.fund==='savings').redu
 function availableSavings(records,budget,month){return pastSavings(records,budget,month).total-savingsSpent(records)}
 function renderLuxury(){const list=db.records.filter(r=>r.fund==='savings').sort((a,b)=>b.date.localeCompare(a.date));$('#luxuryHistory').innerHTML=list.length?'<small>贅沢の履歴</small>'+list.map(r=>`<div class="item"><div class="info"><b>${esc(r.name)} ${money(r.cost)}</b><small>${esc(r.date)}</small></div><button data-lux-edit="${esc(r.id)}">編集</button><button class="danger" data-lux-delete="${esc(r.id)}">取り消す</button></div>`).join(''):'';fundHint()}
 function fundHint(){const old=db.records.find(r=>r.id===editingRecord);const balance=availableSavings(db.records,Number(db.budget),dateNow().slice(0,7))+(old?.fund==='savings'?Number(old.cost):0);$('#fundHint').textContent=$('#fundSource').value==='savings'?'使える節約貯金：'+money(Math.max(0,balance))+'（普段の予算には加算しません）':''}
-function render(){renderStocks();renderRecipes();renderRecipeSelect();refreshRows();renderRecords();renderHome();renderMonthlyStats();preview();$('#dailyBudget').value=db.budget;nrender();if(typeof planRender==='function')planRender()}
+function render(){renderStocks();renderRecipes();renderRecipeSelect();refreshRows();renderRecords();renderHome();renderHomePrep();renderMonthlyStats();preview();$('#dailyBudget').value=db.budget;nrender();if(typeof planRender==='function')planRender()}
 const petMotions={idle:[1,6,240],blink:[4,6,120],eat:['eat',6,260],run:[6,8,95],scratch:[0,6,170],rub:[0,6,220],happy:[10,5,150],ball:['ball',6,400],curious:[8,8,220],butterfly:[11,8,240]};
 let petFrameTimer,petCurrent='idle'; const petImages={};
 const petChoices=['blink','run','scratch','rub','happy','ball','butterfly','curious'];
@@ -86,20 +157,92 @@ function animate(type='happy'){
  if(type!=='idle')petTimer=setTimeout(()=>animate('idle'),duration[type]||1800);
 }
 window.addEventListener('load',()=>animate('idle'),{once:true});
-function recordMeal(){let date=$('#recordDate').value,meal=$('#meal').value,name,cost,items=[],used=[];const old=db.records.find(r=>r.id===editingRecord);if(editingRecord&&!old){alert('元の記録がありません');return}if(!date)return;let next=restored(structuredClone(db),old);if(mode==='direct'){name=$('#directName').value.trim();cost=Number($('#directPrice').value);if(!name||$('#directPrice').value===''||!Number.isFinite(cost)||cost<0){alert('食事名と金額を入力してください');return}}else{items=rows(mode==='recipe'?'#mealRecipeRows':'#quickRows');let r=db.recipes.find(r=>r.id===$('#recordRecipe').value);name=mode==='recipe'?r?.name:(old?.mode==='recipe'?old.name:items.map(i=>i.name).join('・'));if(!name||!checkRows(items)){alert('食材と使用量を入力してください');return}const same=old&&JSON.stringify(items)===JSON.stringify(old.ingredients);if(same){cost=old.cost;used=old.used||[];next=structuredClone(db)}else{const q=withDB(next,()=>quote(items));if(q.error||q.need.length){alert(q.error||'在庫が足りません：'+q.need.join('、'));return}cost=q.total;used=withDB(next,()=>consume(items))}}const fund=$('#fundSource').value;const sameIngredients=old&&JSON.stringify(items)===JSON.stringify(old.ingredients);const nutrition=mode==='direct'?{values:nread('directN'),missing:old?.batchId?(old.nutrition?.missing||{}):{}}:sameIngredients&&old.nutrition?old.nutrition:nmeal(items);if(mode==='direct'&&$('#nRememberDirect').checked){next.directNutritionPresets={...(next.directNutritionPresets||{}),[name]:{cost,values:nutrition.values}}}const rec={id:old?.id||uid(),date,meal,name,fund,cost:Math.round(cost),ingredients:items,used,nutrition,...(old?.batchId?{batchId:old.batchId}:{}),mode:mode==='ingredient'&&old?.mode==='recipe'?'recipe':mode,created:old?.created||Date.now()};next.records=next.records.filter(r=>r.id!==rec.id);next.records.push(rec);if(fund==='savings'&&(date>dateNow()||availableSavings(next.records,Number(next.budget),dateNow().slice(0,7))<0)){alert('節約貯金の残高を超えています。または未来の日付です。');return}if(!commit(next))return;resetRecord();switchTab('home');if(!old){$('#dogMessage').textContent='もぐもぐ！ ごちそうさま 🐾';animate('eat')}notice(old?'食事記録を更新しました':'食事を記録しました！')}
+function recordMeal(){let date=$('#recordDate').value,meal=$('#meal').value,name,cost,items=[],used=[];const old=db.records.find(r=>r.id===editingRecord);if(editingRecord&&!old){alert('元の記録がありません');return}if(!date)return;let next=restored(structuredClone(db),old);if(mode==='direct'){name=$('#directName').value.trim();cost=Number($('#directPrice').value);if(!name||$('#directPrice').value===''||!Number.isFinite(cost)||cost<0){alert('食事名と金額を入力してください');return}}else{items=rows(mode==='recipe'?'#mealRecipeRows':'#quickRows');let r=db.recipes.find(r=>r.id===$('#recordRecipe').value);name=mode==='recipe'?r?.name:(old?.mode==='recipe'?old.name:(copiedMealName||items.map(i=>i.name).join('・')));if(!name||!checkRows(items)){alert('食材と使用量を入力してください');return}const same=old&&JSON.stringify(items)===JSON.stringify(old.ingredients);if(same){cost=old.cost;used=old.used||[];next=structuredClone(db)}else{const q=withDB(next,()=>quote(items));if(q.error||q.need.length){alert(q.error||'在庫が足りません：'+q.need.join('、'));return}cost=q.total;used=withDB(next,()=>consume(items))}}const fund=$('#fundSource').value;const sameIngredients=old&&JSON.stringify(items)===JSON.stringify(old.ingredients);const nutrition=mode==='direct'?{values:nread('directN'),missing:old?.batchId?(old.nutrition?.missing||{}):{}}:sameIngredients&&old.nutrition?old.nutrition:nmeal(items);if(mode==='direct'&&$('#nRememberDirect').checked){next.directNutritionPresets={...(next.directNutritionPresets||{}),[name]:{cost,values:nutrition.values}}}const rec={id:old?.id||uid(),date,meal,name,fund,cost:Math.round(cost),ingredients:items,used,nutrition,...(old?.batchId?{batchId:old.batchId}:{}),mode:mode==='ingredient'&&old?.mode==='recipe'?'recipe':mode,created:old?.created||Date.now()};next.records=next.records.filter(r=>r.id!==rec.id);next.records.push(rec);if(fund==='savings'&&(date>dateNow()||availableSavings(next.records,Number(next.budget),dateNow().slice(0,7))<0)){alert('節約貯金の残高を超えています。または未来の日付です。');return}if(!commit(next))return;resetRecord();switchTab('home');if(!old){$('#dogMessage').textContent='もぐもぐ！ ごちそうさま 🐾';animate('eat')}notice(old?'食事記録を更新しました':'食事を記録しました！')}
 function deleteRecord(id){let r=db.records.find(r=>r.id===id);if(!r||!confirm(`${r.name} の記録を取り消しますか？`))return;let next=structuredClone(db);let rec=next.records.find(x=>x.id===id);for(let u of rec.used||[]){let s=next.stocks.find(s=>s.id===u.stockId);if(s)s.remaining=Math.min(Number(s.qty),Number((Number(s.remaining)+Number(u.qty)).toFixed(8)))}if(rec.batchId){let b=(next.batches||[]).find(x=>x.id===rec.batchId);if(b)b.remaining++}next.records=next.records.filter(r=>r.id!==id);commit(next);notice('記録を取り消しました')}
 function importLegacy(d){if(!valid(d))throw Error('データ形式が違います');d.fixedItems=Array.isArray(d.fixedItems)?d.fixedItems:[];return d}
+const restoreBackupKey='mogumogu-before-restore-v1';
+function downloadBackup(data,filename){
+  const link=document.createElement('a');
+  const url=URL.createObjectURL(new Blob([data],{type:'application/json'}));
+  link.href=url;
+  link.download=filename;
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),3000);
+}
+function restoreSyncMessage(){
+  if(window.mogumoguSync?.active()){
+    return '完全同期が有効です。クラウドと競合しない場合、復元した内容がクラウドへ同期されます。';
+  }
+  return '完全同期は停止中です。相談用の自動共有が有効な場合は、復元後の相談用データが送信されます。';
+}
+function initRestore(){
+  const dialog=$('#restoreDialog');
+  const download=$('#downloadBeforeRestore');
+  download.hidden=!localStorage.getItem(restoreBackupKey);
+  download.onclick=()=>{
+    const backup=localStorage.getItem(restoreBackupKey);
+    if(backup)downloadBackup(backup,`mogumogu-before-restore-${dateNow()}.json`);
+  };
+  let pending=null;
+  $('#importFile').onchange=async event=>{
+    const input=event.target;
+    const file=input.files?.[0];
+    if(!file)return;
+    try{
+      const next=importLegacy(JSON.parse(await file.text()));
+      for(const list of [next.records,next.recipes,next.stocks,next.fixedItems,next.plans||[]]){
+        if(!Array.isArray(list)||list.some(item=>!item||typeof item!=='object'))throw Error('データ形式が違います');
+      }
+      if(next.records.some(item=>!planDate(item.date))
+        ||next.recipes.some(item=>typeof item.name!=='string'||!Array.isArray(item.ingredients))
+        ||next.plans?.some(item=>!planDate(item.date)||(!item.batchId&&!Array.isArray(item.ingredients)))){
+        throw Error('食事記録・レシピ・献立の形式を確認してください');
+      }
+      const latest=next.records.map(item=>item.date).filter(planDate).sort().at(-1);
+      const syncMessage=restoreSyncMessage();
+      pending={next,raw:localStorage.getItem(KEY),state:JSON.stringify(db),syncMessage};
+      $('#restoreSummary').textContent=`食事記録 ${next.records.length}件（最終記録日 ${latest||'なし'}）、献立 ${(next.plans||[]).length}件、レシピ ${next.recipes.length}件、在庫 ${next.stocks.length}件`;
+      $('#restoreSync').textContent=syncMessage;
+      dialog.returnValue='cancel';
+      dialog.showModal();
+    }catch(error){alert('バックアップを読み込めませんでした：'+error.message);}
+    finally{input.value='';}
+  };
+  dialog.onclose=()=>{
+    const restore=pending;
+    pending=null;
+    if(dialog.returnValue!=='restore'||!restore)return;
+    if(localStorage.getItem(KEY)!==restore.raw||JSON.stringify(db)!==restore.state||restoreSyncMessage()!==restore.syncMessage){
+      alert('端末データか同期設定が変わりました。ファイルを選び直してください。');
+      return;
+    }
+    try{localStorage.setItem(restoreBackupKey,restore.state);}
+    catch{alert('復元前のデータを退避できませんでした。容量を確認してください。');return;}
+    download.hidden=false;
+    if(!commit(restore.next))return;
+    resetRecipe();
+    resetRecord();
+    planClose();
+    refreshRows();
+    $('#freezerStatus').value=db.sharePrefs?.freezer||'不明';
+    $('#shareNotes').value=db.sharePrefs?.notes||'';
+    nset('goalN',Object.fromEntries(NUTRIENTS.map(([k])=>[k,ntarget(k)])));
+    nsearch();
+    notice('復元しました');
+  };
+}
 function init(){$('#fundSource').onchange=fundHint;$('#luxuryStart').onclick=()=>{resetRecord();switchTab('records');setMode('direct');$('#fundSource').value='savings';fundHint()};$('#luxuryHistory').onclick=e=>{const b=e.target.closest('button');if(b?.dataset.luxEdit)editRecord(b.dataset.luxEdit);else if(b?.dataset.luxDelete)deleteRecord(b.dataset.luxDelete)};for(let b of $$('[data-tab]'))b.onclick=()=>switchTab(b.dataset.tab);for(let b of $$('[data-goto]'))b.onclick=()=>switchTab(b.dataset.goto);$('#stockDate').value=dateNow();$('#recordDate').value=dateNow();$('#filterMonth').value=dateNow().slice(0,7);$('#stockKind').onchange=stockKind;$('#stockTax').onchange=taxPreview;$('#stockPrice').oninput=taxPreview;$('#stockForm').onsubmit=e=>{e.preventDefault();let name=$('#stockName').value.trim(),fixed=$('#stockKind').value==='fixed',unit=$('#stockUnit').value,qty=Number($('#stockQty').value),price=Number($('#stockPrice').value),date=$('#stockDate').value;if(!name||$('#stockPrice').value===''||!Number.isFinite(price)||price<0||(!fixed&&(!(qty>0)||!date))){alert('入力内容を確認してください');return}let existing=catalog().filter(f=>f.name===name);if(existing.some(f=>f.unit!==unit||f.fixed!==fixed)){alert('同じ食材名は単位と管理方法を統一してください');return}const next=structuredClone(db),taxed=fixed?price*Number($('#stockTax').value):taxAmount(price,$('#stockTax').value);if(fixed){let item=next.fixedItems.find(f=>f.name===name&&f.unit===unit);if(item){if(!confirm(`${name} の単価を ${money(taxed)} に更新しますか？`))return;item.price=taxed}else next.fixedItems.push({id:uid(),name,unit,price:taxed})}else next.stocks.push({id:uid(),name,unit,qty,remaining:qty,price:taxed,date,created:Date.now()});nsaveProfile(next,name,unit);nrecalculate(next,nkey({name,unit}));if(commit(next)){e.target.reset();nset('stockN');$('#stockNBasis').value=100;$('#stockNSource').value='';$('#stockDate').value=dateNow();stockKind();taxPreview();notice(`${name} を登録しました`)}};
-$('#addRecipeRow').onclick=()=>addRow('#ingredientRows');$('#addQuickRow').onclick=()=>addRow('#quickRows');$('#recipeForm').onsubmit=e=>{e.preventDefault();let name=$('#recipeName').value.trim(),items=rows('#ingredientRows');if(!name||!checkRows(items)){alert('レシピ名・食材・使用量を入力してください');return}let next=structuredClone(db);const rec={id:editingRecipe||uid(),name,ingredients:items,memo:$("#recipeMemo").value};const idx=next.recipes.findIndex(r=>r.id===rec.id);if(idx>=0)next.recipes[idx]=rec;else next.recipes.push(rec);if(commit(next)){resetRecipe();notice("レシピを保存しました")}};
-$$('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));$('#recordRecipe').onchange=loadMealRecipe;$('#recipeCancel').onclick=resetRecipe;$('#recordCancel').onclick=resetRecord;$('#recordForm').onsubmit=e=>{e.preventDefault();recordMeal()};$('#filterMonth').onchange=renderRecords;
+$('#addRecipeRow').onclick=()=>addRow('#ingredientRows');$('#addQuickRow').onclick=()=>addRow('#quickRows');$('#recipeForm').onsubmit=e=>{e.preventDefault();let name=$('#recipeName').value.trim(),items=rows('#ingredientRows');if(!name||!checkRows(items)){alert('レシピ名・食材・使用量を入力してください');return}let next=structuredClone(db);try{saveRecipe(next,{name,ingredients:items,memo:$("#recipeMemo").value},editingRecipe)}catch(e){alert(e.message);return}if(commit(next)){resetRecipe();notice("レシピを保存しました")}};
+$$('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));$('#recordRecipe').onchange=loadMealRecipe;$('#recipeCancel').onclick=resetRecipe;$('#recipeSearch').oninput=renderRecipes;$('#recipeNew').onclick=()=>{resetRecipe();$('#recipeEditor').hidden=false;$('#recipeName').focus()};$('#recordCancel').onclick=resetRecord;$('#recordForm').onsubmit=e=>{e.preventDefault();recordMeal()};$('#filterMonth').onchange=renderRecords;
 $('#calPrev').onclick=()=>shiftMonth(-1);$('#calNext').onclick=()=>shiftMonth(1);$('#calendar').onclick=e=>{let b=e.target.closest('[data-cal]');if(b){selectedDay=b.dataset.cal;renderCalendar()}};
 $('#saveBudget').onclick=()=>{let n=Number($('#dailyBudget').value);if(!Number.isInteger(n)||n<=0){alert('1円以上の整数を入力してください');return}let next=structuredClone(db);next.budget=n;if(commit(next))notice('予算を保存しました')};
-$('#exportData').onclick=()=>{let a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));a.href=url;a.download=`mogumogu-backup-${dateNow()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),3000)};
-$('#importFile').onchange=async e=>{let file=e.target.files?.[0];if(!file)return;try{let next=importLegacy(JSON.parse(await file.text()));if(confirm('現在のデータをバックアップの内容で置き換えますか？')){if(commit(next)){resetRecipe();resetRecord();refreshRows();nset('goalN',Object.fromEntries(NUTRIENTS.map(([k])=>[k,ntarget(k)])));nsearch();notice('復元しました')}}}catch(err){alert('バックアップを読み込めませんでした：'+err.message)}finally{e.target.value=''}};
+$('#exportData').onclick=()=>downloadBackup(JSON.stringify(db,null,2),`mogumogu-backup-${dateNow()}.json`);
+initRestore();
+
 $('#resetData').onclick=()=>{if(confirm('すべてのデータを削除します。元には戻せません。よろしいですか？')&&confirm('本当に削除しますか？')){if(commit(fresh())){nset('goalN',Object.fromEntries(NUTRIENTS.map(([k])=>[k,ntarget(k)])));nsearch();resetRecipe();resetRecord();$('#ingredientRows').innerHTML='';$('#quickRows').innerHTML='';addRow('#ingredientRows');addRow('#quickRows');notice('データを初期化しました')}}};
 $('#stockList').onclick=e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.deleteFixed){let f=db.fixedItems.find(f=>f.id===b.dataset.deleteFixed);if(!f||!confirm(`${f.name} を削除しますか？`))return;let next=structuredClone(db);next.fixedItems=db.fixedItems.filter(x=>x.id!==b.dataset.deleteFixed);commit(next)}else if(b.dataset.deleteStock){let name=b.dataset.deleteStock,unit=b.dataset.unit;if(!confirm(`${name} の在庫をすべて削除しますか？（過去の食事記録は残ります）`))return;let next=structuredClone(db);next.stocks=next.stocks.filter(s=>!(s.name===name&&s.unit===unit));commit(next)}};
-$('#recipeList').onclick=e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.editRecipe){let r=db.recipes.find(r=>r.id===b.dataset.editRecipe);if(!r)return;editingRecipe=r.id;$("#recipeName").value=r.name;$("#recipeMemo").value=r.memo||"";$("#recipeHeading").textContent="レシピを編集";$("#recipeSave").textContent="変更を保存";$("#recipeCancel").classList.remove("hidden");loadRows("#ingredientRows",r.ingredients);$("#recipeForm").scrollIntoView({block:"start"})}else if(b.dataset.deleteRecipe){let r=db.recipes.find(r=>r.id===b.dataset.deleteRecipe);if(r&&confirm(`${r.name} を削除しますか？`)){let next=structuredClone(db);next.recipes=next.recipes.filter(x=>x.id!==r.id);commit(next)}}else if(b.dataset.useRecipe){resetRecord();switchTab('records');setMode('recipe');$('#recordRecipe').value=b.dataset.useRecipe;loadMealRecipe()}};
-$('#recordList').onclick=e=>{let b=e.target.closest('button');if(b?.dataset.editRecord)editRecord(b.dataset.editRecord);else if(b?.dataset.deleteRecord)deleteRecord(b.dataset.deleteRecord)};
+$('#recipeList').onclick=e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.editRecipe){let r=db.recipes.find(r=>r.id===b.dataset.editRecipe);if(!r)return;editingRecipe=r.id;$("#recipeName").value=r.name;$("#recipeMemo").value=r.memo||"";$("#recipeHeading").textContent="レシピを編集";$("#recipeSave").textContent="変更を保存";$("#recipeEditor").hidden=false;loadRows("#ingredientRows",r.ingredients);$("#recipeForm").scrollIntoView({block:"start"})}else if(b.dataset.deleteRecipe){let r=db.recipes.find(r=>r.id===b.dataset.deleteRecipe);if(r&&confirm(`${r.name} を削除しますか？`)){let next=structuredClone(db);next.recipes=next.recipes.filter(x=>x.id!==r.id);commit(next)}}else if(b.dataset.useRecipe){resetRecord();switchTab('records');setMode('recipe');$('#recordRecipe').value=b.dataset.useRecipe;loadMealRecipe()}};
+$('#recordList').onclick=e=>{let b=e.target.closest('button');if(b?.dataset.editRecord)editRecord(b.dataset.editRecord);else if(b?.dataset.copyRecord)copyRecord(b.dataset.copyRecord);else if(b?.dataset.deleteRecord)deleteRecord(b.dataset.deleteRecord)};
 $('#pet').onclick=()=>animate(petChoices[Math.floor(Math.random()*petChoices.length)]);$('#pet').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('#pet').click()}};
 addRow('#ingredientRows');addRow('#quickRows');setMode('ingredient');stockKind();render();setInterval(()=>{if(petCurrent==='idle'&&document.visibilityState==='visible'&&$('#pet').getClientRects().length&&!matchMedia('(prefers-reduced-motion: reduce)').matches)animate(petChoices[Math.floor(Math.random()*petChoices.length)])},8500)}
 function shiftMonth(n){let [y,m]=calendarMonth.split('-').map(Number),d=new Date(y,m-1+n,1);calendarMonth=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;selectedDay=calendarMonth+'-01';renderCalendar()}

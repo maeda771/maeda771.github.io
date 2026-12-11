@@ -15,6 +15,81 @@ function decorateNutrition(){let overview=$('#nReport')?.dataset.view==='overvie
 function shareData(options={}){let days=Number(options.days??$('#shareDays').value),end=dateNow(),d=new Date(end+'T12:00:00');d.setDate(d.getDate()-days+1);let start=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;let records=db.records.filter(r=>r.date>=start&&r.date<=end).map(({id,date,meal,name,cost,ingredients,nutrition})=>({id,date,meal,name,cost,ingredients,nutrition:nutrition||null}));let supplements=(db.supplementLogs||[]).filter(r=>r.date>=start&&r.date<=end);return {format:'mogumogu-share-v1',start,end,budget:db.budget,freezer:options.savedPrefs?(db.sharePrefs?.freezer||'不明'):$('#freezerStatus').value,notes:options.savedPrefs?(db.sharePrefs?.notes||''):$('#shareNotes').value,targets:Object.fromEntries(NUTRIENTS.map(([k])=>[k,ntarget(k)])),nutrientUnits:Object.fromEntries(NUTRIENTS.map(([k,l,u])=>[k,{label:l,unit:u}])),foods:catalog().map(f=>({name:f.name,unit:f.unit,category:groupOf(f),remaining:remainingOf(f),pricePerUnit:estimate([{...f,qty:1}]).missing.length?null:estimate([{...f,qty:1}]).total,nutrition:nprofile(f)||null})),records,supplements,batches:(db.batches||[]).filter(b=>b.remaining>0),recipes:db.recipes,plans:typeof plansOf==='function'?plansOf().map(p=>({...p,status:planStatus(p)})):[],recipeImportExample:{name:'料理名',ingredients:[{name:'登録済み食材名',unit:'g',qty:100}],memo:'作り方'}}}
 function downloadShare(){let a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(shareData(),null,2)],{type:'application/json'}));a.href=url;a.download=`mogumogu-share-${dateNow()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),3000)}
 function parseRecipes(raw){let p=JSON.parse(raw);let list=Array.isArray(p)?p:Array.isArray(p.recipes)?p.recipes:[p];if(!list.length||list.length>100)throw Error('レシピは1〜100件');return list.map(r=>{if(typeof r.name!=='string'||!r.name.trim()||!Array.isArray(r.ingredients)||!r.ingredients.length)throw Error('name と ingredients が必要です');let ingredients=r.ingredients.map(i=>{if(typeof i.name!=='string'||typeof i.unit!=='string'||!Number.isFinite(Number(i.qty))||Number(i.qty)<=0)throw Error('材料名・単位・数量を確認してください');if(!catalog().some(f=>foodKey(f)===foodKey(i)))throw Error('未登録食材：'+i.name+'（'+i.unit+'）。先に食材を登録してください');return {name:i.name,unit:i.unit,qty:Number(i.qty)}});return {name:r.name.trim(),ingredients,memo:typeof r.memo==='string'?r.memo:''}})}
+function initRecipeImport(){
+  const input=$('#recipeImportText');
+  const output=$('#recipeImportResult');
+  const save=$('#recipeImportSave');
+  let drafts=[];
+  function clear(){
+    drafts=[];
+    output.replaceChildren();
+    save.disabled=true;
+  }
+  clear();
+  input.oninput=clear;
+  $('#recipeImportPreview').onclick=()=>{
+    clear();
+    try{
+      const candidates=parseRecipes(input.value);
+      const names=new Set();
+      for(const draft of candidates){
+        const row=document.createElement('div');
+        row.className='space';
+        const label=document.createElement('label');
+        row.append(label);
+        output.append(row);
+        if(names.has(draft.name)){
+          label.textContent=`${draft.name}：入力内の同名レシピ（スキップ）`;
+          continue;
+        }
+        names.add(draft.name);
+        const matches=db.recipes.filter(recipe=>recipe.name.trim()===draft.name);
+        if(matches.some(recipe=>sameRecipe(recipe,draft))){
+          label.textContent=`${draft.name}：登録済み（スキップ）`;
+          continue;
+        }
+        const detail=draft.ingredients.map(i=>i.name+' '+i.qty+i.unit).join('、');
+        const select=document.createElement('select');
+        if(matches.length){
+          label.textContent=`${draft.name}：同名で内容が異なります（${detail}）`;
+          select.add(new Option('スキップ',''));
+          for(const recipe of matches){
+            const ingredients=recipe.ingredients.map(i=>i.name+' '+i.qty+i.unit).join('、');
+            select.add(new Option('更新：'+ingredients+(recipe.memo?' ／ '+recipe.memo.slice(0,35):''),recipe.id));
+          }
+        }else{
+          label.textContent=`${draft.name}：新規（${detail}）`;
+          select.add(new Option('新規登録','new'));
+          select.add(new Option('スキップ',''));
+        }
+        label.append(select);
+        drafts.push({draft,select});
+      }
+      save.disabled=!drafts.length;
+    }catch(error){
+      clear();
+      output.textContent=error.message;
+    }
+  };
+  save.onclick=()=>{
+    const selected=drafts.filter(({select})=>select.value);
+    if(!selected.length){notice('登録・更新するレシピを選んでください');return;}
+    const next=structuredClone(db);
+    try{
+      for(const {draft,select} of selected){
+        const target=select.value==='new'?null:select.value;
+        if(target&&!next.recipes.some(r=>r.id===target&&r.name.trim()===draft.name)){
+          throw Error('更新先が変更されました。再度確認してください');
+        }
+        saveRecipe(next,draft,target);
+      }
+      if(!confirm(`${selected.length}件のレシピを登録・更新しますか？`)||!commit(next))return;
+      input.value='';
+      clear();
+      output.textContent=`${selected.length}件を登録・更新しました`;
+    }catch(error){notice(error.message);}
+  };
+}
 function initUpgrade(){
  $('#stockSearch').oninput=categorizedStocks;$('#stockSort').onclick=()=>{sortingFoods=!sortingFoods;$('#stockSearch').value='';categorizedStocks()};
  $('#stockGroupAdd').onclick=()=>{let g=$('#stockGroupName').value.trim();if(!g||groupsNow().includes(g))return;let next=structuredClone(db);next.foodGroups=[...groupsNow().filter(x=>x!=='未分類'),g,'未分類'];commit(next);$('#stockGroupName').value=''};
@@ -26,8 +101,8 @@ function initUpgrade(){
  $('#beautyFilter').onchange=nreport;
  $('#shareCopy').onclick=async()=>{let s=JSON.stringify(shareData(),null,2);$('#shareOutput').value=s;try{await navigator.clipboard.writeText(s);notice('相談用データをコピーしました')}catch{$('#shareOutput').focus();$('#shareOutput').select();notice('表示したデータをコピーしてください')}};$('#shareDownload').onclick=downloadShare;$('#shareNative').onclick=nativeShare;$('#headerShare').onclick=()=>{switchTab('settings');$('#manualShareCard').scrollIntoView({block:'start'});};
  $('#freezerStatus').value=db.sharePrefs?.freezer||'不明';$('#shareNotes').value=db.sharePrefs?.notes||'';for(let id of ['freezerStatus','shareNotes'])$('#'+id).onchange=()=>{let next=structuredClone(db);next.sharePrefs={freezer:$('#freezerStatus').value,notes:$('#shareNotes').value};commit(next)};
- $('#recipeImportPreview').onclick=()=>{try{let list=parseRecipes($('#recipeImportText').value);$('#recipeImportResult').textContent=list.map(r=>`${r.name}：${r.ingredients.map(i=>i.name+' '+i.qty+i.unit).join('、')}`).join('\n')}catch(e){$('#recipeImportResult').textContent=e.message}};
- $('#recipeImportSave').onclick=()=>{try{let list=parseRecipes($('#recipeImportText').value);if(!confirm(list.length+'件のレシピを新規登録しますか？（在庫や食事記録は変更しません）'))return;let next=structuredClone(db);next.recipes.push(...list.map(r=>({...r,id:uid()})));if(commit(next)){$('#recipeImportText').value='';$('#recipeImportResult').textContent='登録しました'}}catch(e){$('#recipeImportResult').textContent=e.message}};
+
+ initRecipeImport();
  initNutritionTabs();categorizedStocks();nreport();
 }
 
