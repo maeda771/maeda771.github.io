@@ -167,15 +167,19 @@ function renderCalendar(){const [y,m]=calendarMonth.split('-').map(Number),start
 function pastSavings(records,budget,month){records=records.filter(r=>r.fund!=="savings");const totals={};for(const r of records){const m=r.date.slice(0,7);if(m<month)totals[m]=(totals[m]||0)+Number(r.cost)}return {count:Object.keys(totals).length,total:Object.entries(totals).reduce((n,[m,c])=>n+budget*new Date(+m.slice(0,4),+m.slice(5),0).getDate()-c,0)}}
 function monthlyStats(records,budget,today){records=records.filter(r=>r.fund!=="savings");const current=today.slice(0,7), totals=new Map();for(const r of records){if(r.date>today)continue;const m=r.date.slice(0,7);totals.set(m,(totals.get(m)||0)+Number(r.cost))}if(!totals.has(current))totals.set(current,0);return [...totals].sort((a,b)=>b[0].localeCompare(a[0])).map(([month,cost])=>{const days=month===current?Number(today.slice(8)):new Date(+month.slice(0,4),+month.slice(5),0).getDate();return {month,cost,days,balance:budget*days-cost,average:cost/days,current:month===current}})}
 function renderMonthlyStats(){const data=monthlyStats(db.records,Number(db.budget),dateNow());$('#monthlyStats').innerHTML=data.map(r=>`<div class="monthly-row"><b>${r.month.slice(0,4)}年${Number(r.month.slice(5))}月 ${r.current?'（今日まで）':''}</b><div class="monthly-values"><div><small>食費合計</small><strong>${money(r.cost)}</strong></div><div><small>${r.balance<0?'予算超過':'節約額'}</small><strong class="${r.balance<0?'monthly-over':'monthly-good'}">${r.balance<0?'−':'+'}${money(Math.abs(r.balance))}</strong></div><div><small>1日平均</small><strong>${money(r.average)}</strong></div></div></div>`).join('')}
+function renderHomeAmount(selector,amount) {
+  const value=money(Math.abs(amount)).slice(1);
+  $(selector).innerHTML=`${amount<0?'−':''}<span class="home-currency">¥</span>${value}`;
+}
 function renderHome(){let normal=db.records.filter(r=>r.fund!=="savings");let day=dateNow(),month=day.slice(0,7),todayRecords=normal.filter(r=>r.date===day),monthRecords=normal.filter(r=>r.date.startsWith(month)),todayCost=todayRecords.reduce((n,r)=>n+Number(r.cost),0),monthCost=monthRecords.reduce((n,r)=>n+Number(r.cost),0),budget=Number(db.budget),days=new Date(Number(month.slice(0,4)),Number(month.slice(5)),0).getDate(),elapsed=Number(day.slice(8)),toDate=normal.filter(r=>r.date>=month+'-01'&&r.date<=day).reduce((n,r)=>n+Number(r.cost),0),balance=budget*elapsed-toDate;const past=pastSavings(db.records,budget,month);
   const spent=savingsSpent(db.records),remaining=past.total-spent;
   const date=new Date(day+'T12:00:00');
-  $('#homeDate').textContent=new Intl.DateTimeFormat('ja-JP',{year:'numeric',month:'long',day:'numeric',weekday:'short'}).format(date);
-  $('#pastSavings').textContent=(remaining<0?'−':'')+money(Math.abs(remaining));
+  $('#homeDate').textContent=new Intl.DateTimeFormat('ja-JP',{month:'long',day:'numeric',weekday:'short'}).format(date);
+  renderHomeAmount('#pastSavings',remaining);
   $('#pastSavingsNote').textContent=`先月までの節約額 ${money(past.total)} ／ 贅沢に使用 ${money(spent)}`;
   renderLuxury();
 
-  $('#todayTotal').textContent=money(todayCost);
+  renderHomeAmount('#todayTotal',todayCost);
   const todayBalance=$('#todayRemaining');
   todayBalance.textContent=todayCost<=budget?'残り '+money(budget-todayCost):money(todayCost-budget)+' 超過';
   todayBalance.classList.toggle('over',todayCost>budget);
@@ -189,7 +193,7 @@ function renderHome(){let normal=db.records.filter(r=>r.fund!=="savings");let da
   gauge.setAttribute('aria-label',`今日の予算の${dailyPercent}%を使用`);
   $('#todayBudgetPercent').textContent=dailyPercent>999?'999%超':dailyPercent+'%';
 
-  $('#monthTotal').textContent=money(monthCost);
+  renderHomeAmount('#monthTotal',monthCost);
   $('#monthCount').textContent=monthRecords.length+'件';
   $('#monthBudget').textContent=money(budget*days);
   $('#monthBalance').textContent=(balance>=0?'+':'−')+money(Math.abs(balance));
@@ -228,7 +232,7 @@ function savingsSpent(records){return records.filter(r=>r.fund==='savings').redu
 function availableSavings(records,budget,month){return pastSavings(records,budget,month).total-savingsSpent(records)}
 function renderLuxury(){const list=db.records.filter(r=>r.fund==='savings').sort((a,b)=>b.date.localeCompare(a.date));$('#luxuryHistory').innerHTML=list.length?'<small>贅沢の履歴</small>'+list.map(r=>`<div class="item"><div class="info"><b>${esc(r.name)} ${money(r.cost)}</b><small>${esc(r.date)}</small></div><button data-lux-edit="${esc(r.id)}">編集</button><button class="danger" data-lux-delete="${esc(r.id)}">取り消す</button></div>`).join(''):'';fundHint()}
 function fundHint(){const old=db.records.find(r=>r.id===editingRecord);const balance=availableSavings(db.records,Number(db.budget),dateNow().slice(0,7))+(old?.fund==='savings'?Number(old.cost):0);$('#fundHint').textContent=$('#fundSource').value==='savings'?'使える節約貯金：'+money(Math.max(0,balance))+'（普段の予算には加算しません）':''}
-function render(){renderStocks();renderRecipes();renderRecipeSelect();refreshRows();renderRecords();renderHome();renderHomePrep();renderMonthlyStats();preview();$('#dailyBudget').value=db.budget;nrender();if(typeof planRender==='function')planRender()}
+function render(){renderStocks();renderRecipes();renderRecipeSelect();refreshRows();renderRecords();renderHome();renderHomePlans();renderMonthlyStats();preview();$('#dailyBudget').value=db.budget;nrender();if(typeof planRender==='function')planRender()}
 const petMotions={idle:[1,6,240],blink:[4,6,120],eat:['eat',6,260],run:[6,8,95],scratch:[0,6,170],rub:[0,6,220],happy:[10,5,150],ball:['ball',6,400],curious:[8,8,220],butterfly:[11,8,240]};
 let petFrameTimer,petCurrent='idle'; const petImages={};
 const petChoices=['blink','run','scratch','rub','happy','ball','butterfly','curious'];

@@ -11,11 +11,21 @@ function prepLines(memo){return [...new Set(String(memo||'').split(/\r?\n/).map(
 function prepTasks(plans) {
   return plans.filter(plan=>planStatus(plan)==='pending').flatMap(p=>prepLines(p.memo).map((line,i)=>({p,line,i})));
 }
-function renderHomePrep() {
-  const count=prepTasks(plansOf().filter(plan=>plan.date===dateNow())).filter(({p,line})=>!p.prepDone?.includes(line)).length;
-  const label=$('#homePrepCount');
-  label.hidden=count===0;
-  label.textContent=count?`事前準備 あと${count}件`:'';
+function renderHomePlans() {
+  const plans=plansOf().filter(plan=>plan.date===dateNow());
+  $('#homeMealList').innerHTML=PLAN_MEALS.filter(meal=>meal!=='その他'||plans.some(plan=>plan.meal===meal)).map(meal=>{
+    const meals=plans.filter(plan=>plan.meal===meal);
+    const rows=meals.map(plan=>{
+      const status=planStatus(plan);
+      const note=status==='done'?'記録済み':status==='skipped'?'スキップ':'';
+      return `<li>${esc(plan.name)}${note?`<small>${note}</small>`:''}</li>`;
+    }).join('');
+    return `<div class="home-meal"><dt>${meal}</dt><dd>${rows?`<ul>${rows}</ul>`:'<span class="muted">予定なし</span>'}</dd></div>`;
+  }).join('');
+  const tasks=prepTasks(plans).filter(({p,line})=>!p.prepDone?.includes(line));
+  $('#homePrep').hidden=!tasks.length;
+  $('#homePrepCount').textContent=tasks.length?`事前準備 あと${tasks.length}件`:'';
+  $('#homePrepLines').innerHTML=tasks.map(({line})=>`<li>${esc(line)}</li>`).join('');
 }
 function prepBlock(ps){const rows=prepTasks(ps);if(!rows.length)return '';return `<aside class="prep-panel" aria-label="事前準備"><h3>事前準備</h3>${rows.map(({p,line,i})=>`<label class="prep-task"><input type="checkbox" data-prep-id="${esc(p.id)}" data-prep-index="${i}" ${(p.prepDone||[]).includes(line)?'checked':''}><span><small>${esc(p.meal)}・${esc(p.name)}</small><span>${esc(line)}</span></span></label>`).join('')}</aside>`;}
 function planStatus(p,d=db){if(p.recordIds?.some(id=>d.records.some(r=>r.id===id)))return 'done';return p.status==='skipped'?'skipped':'pending';}

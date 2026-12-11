@@ -32,8 +32,11 @@ function renderHomeNutrition(){
   const supplements=(db.supplementLogs||[]).filter(log=>log.date===today).map(log=>({values:log.values}));
   const {values,missing}=naggregate([...meals,...supplements]);
   $('#nHomeSummary').innerHTML=NUTRIENTS.filter(([key])=>['energy','protein','fat','carb'].includes(key)).map(([key,label,unit])=>{
-    if(values[key]==null)return `<div><dt>${label}</dt><dd class="muted">不明</dd></div>`;
-    return `<div><dt>${label}</dt><dd>${nfmt(values[key])}<small> ${unit}</small></dd>${missing[key]?'<dd class="muted">一部の記録のみ</dd>':''}</div>`;
+    if(values[key]==null)return `<div class="nutrition-metric is-unknown" data-nutrient="${key}"><dt>${label}</dt><dd class="muted">不明</dd><dd class="nutrient-track" aria-hidden="true"></dd></div>`;
+    const target=ntarget(key);
+    const ratio=Math.max(0,Math.min(100,values[key]/target*100));
+    const annotation=missing[key]?'一部の記録のみ':'';
+    return `<div class="nutrition-metric" data-nutrient="${key}"><dt>${label}</dt><dd class="nutrient-value">${nfmt(values[key])}<small> ${unit}</small></dd><dd class="nutrient-track" role="img" aria-label="目安 ${nfmt(target)} ${unit}に対して${Math.round(values[key]/target*100)}%"><span style="inline-size:${ratio}%"></span></dd>${annotation?`<dd class="muted">${annotation}</dd>`:''}</div>`;
   }).join('');
 }
 function nrender(){if(!$('#nReport'))return;let el=$('#nExisting'),old=el.value;el.innerHTML=groupedOptions(old,true);el.value=old;let sup=$('#nSupSelect'),sv=sup.value;sup.innerHTML='<option value="">サプリを選択</option>'+(db.supplements||[]).map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');sup.value=sv;let direct=$('#nDirectPreset'),dv=direct.value;direct.innerHTML='<option value="">過去に保存した市販品</option>'+Object.keys(db.directNutritionPresets||{}).map(s=>`<option value="${esc(s)}">${esc(s)}</option>`).join('');direct.value=dv;nreport();nrenderBatches();nrepairList();nrenderCost();renderHomeNutrition();}
