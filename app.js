@@ -35,7 +35,41 @@ function ingredientPriceText(line){return !line||line.cost===null?(line?.reason|
 function showIngredientPrices(selector,items,allowEstimate=true){const lines=ingredientPrices(items,allowEstimate).lines;$$(selector+' .ingredient').forEach((el,index)=>{let out=el.querySelector('.ingredient-price');if(!out){out=document.createElement('small');out.className='ingredient-price';el.append(out);}out.textContent='材料費：'+ingredientPriceText(lines[index]);});}
 function ingredientPriceList(items){const lines=ingredientPrices(items).lines;return items.map((i,index)=>`${esc(i.name)} ${esc(i.qty)}${esc(i.unit)}：${esc(ingredientPriceText(lines[index]))}`).join('<br>');}
 function consume(items){const used=[];const totals=new Map();for(const i of items){let k=foodKey(i);totals.set(k,(totals.get(k)||0)+Number(i.qty))}for(const [key,qty] of totals){const i=items.find(i=>foodKey(i)===key);if(db.fixedItems.some(f=>foodKey(f)===key))continue;let left=qty;for(const lot of stockLots(i.name,i.unit)){const n=Math.min(left,Number(lot.remaining));lot.remaining=Number((lot.remaining-n).toFixed(8));used.push({stockId:lot.id,qty:n});left-=n;if(left<1e-8)break}}return used}
-function switchTab(tab){$$('main section').forEach(s=>s.classList.toggle('hidden',s.id!==tab));$$('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));render()}
+function switchTab(tab){
+  $$('.app-content > section').forEach(section=>section.classList.toggle('hidden',section.id!==tab));
+  for(const button of $$('[data-tab]')){
+    const active=button.dataset.tab===tab;
+    button.classList.toggle('active',active);
+    if(active)button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  }
+  const more=$('#navMoreToggle');
+  more.classList.toggle('active',!!$('#navMore .active'));
+  if(more.getAttribute('aria-expanded')==='true'){
+    const moveFocus=$('#navMore').contains(document.activeElement)&&more.getClientRects().length;
+    more.setAttribute('aria-expanded','false');
+    if(moveFocus)more.focus();
+  }
+  render();
+  window.scrollTo(0,0);
+}
+function initNavigation(){
+  const more=$('#navMoreToggle');
+  const close=()=>more.setAttribute('aria-expanded','false');
+  more.onclick=()=>more.setAttribute('aria-expanded',String(more.getAttribute('aria-expanded')!=='true'));
+  document.addEventListener('click',event=>{
+    if(!event.target.closest('.tabs'))close();
+  });
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&more.getAttribute('aria-expanded')==='true'){
+      close();
+      more.focus();
+    }
+  });
+  for(const button of $$('[data-tab], [data-goto]')){
+    button.onclick=()=>switchTab(button.dataset.tab||button.dataset.goto);
+  }
+}
 function taxAmount(price,rate){return Math.round(Number(price)*Number(rate))}
 function taxPreview(){let v=$('#stockPrice').value;$('#taxPreview').textContent=v===''?'—':($('#stockKind').value==='fixed'?Number((Number(v)*Number($('#stockTax').value)).toFixed(4))+'円 / 単位':money(taxAmount(v,$('#stockTax').value)))}
 function stockKind(){const fixed=$('#stockKind').value==='fixed';$('#stockQtyBox').classList.toggle('hidden',fixed);$('#stockDateBox').classList.toggle('hidden',fixed);$('#stockQty').required=!fixed;$('#stockDate').required=!fixed;$('#stockPriceLabel').textContent=fixed?'1単位あたりの金額（円）':'購入金額（円）';taxPreview()}
@@ -129,11 +163,67 @@ function copyRecord(id) {
   notice('食事の内容をコピーしました');
 }
 function renderRecords(){const month=$('#filterMonth').value;let list=[...db.records].filter(r=>!month||r.date.startsWith(month)).sort((a,b)=>b.date.localeCompare(a.date)||(b.created||0)-(a.created||0));$('#recordList').innerHTML=list.map(r=>`<div class="item"><div class="info"><b>${esc(r.name)} — ${money(r.cost)}</b><small>${esc(r.date)}・${esc(r.meal)}・${r.fund==='savings'?'節約貯金・':''}${r.mode==='direct'?'直接入力':r.mode==='ingredient'?'食材から':'レシピから'}</small></div><div class="row"><button data-edit-record="${esc(r.id)}">編集</button>${!r.batchId&&(r.mode==='direct'||r.ingredients?.length)?`<button data-copy-record="${esc(r.id)}">内容をコピー</button>`:''}<button class="danger" data-delete-record="${esc(r.id)}">取り消す</button></div></div>`).join('')||'<div class="empty">この月の食事記録はありません</div>'}
-function renderCalendar(){const [y,m]=calendarMonth.split('-').map(Number),start=new Date(y,m-1,1).getDay(),end=new Date(y,m,0).getDate();$('#calTitle').textContent=`${y}年${m}月`;let html=['日','月','火','水','木','金','土'].map(d=>`<div class="calhead">${d}</div>`).join('')+'<div class="calday blank"></div>'.repeat(start);for(let d=1;d<=end;d++){let day=calendarMonth+'-'+String(d).padStart(2,'0');let rs=db.records.filter(r=>r.date===day);let sum=rs.reduce((n,r)=>n+Number(r.cost),0);html+=`<button type="button" data-cal="${day}" class="calday ${day===dateNow()?'today':''} ${day===selectedDay?'selected':''}">${d}${rs.length?`<strong>${money(sum)}</strong>`:''}</button>`}$('#calendar').innerHTML=html;let selected=db.records.filter(r=>r.date===selectedDay);$('#calDetail').innerHTML=`<b>${esc(selectedDay)}</b>：${selected.length?selected.map(r=>`${r.fund==='savings'?'【贅沢】':''}${esc(r.meal)} ${esc(r.name)} ${money(r.cost)}`).join(' ／ '):'記録なし'}`}
+function renderCalendar(){const [y,m]=calendarMonth.split('-').map(Number),start=new Date(y,m-1,1).getDay(),end=new Date(y,m,0).getDate();$('#calTitle').textContent=`${y}年${m}月`;let html=['日','月','火','水','木','金','土'].map(d=>`<div class="calhead">${d}</div>`).join('')+'<div class="calday blank"></div>'.repeat(start);for(let d=1;d<=end;d++){let day=calendarMonth+'-'+String(d).padStart(2,'0');let rs=db.records.filter(r=>r.date===day);let sum=rs.reduce((n,r)=>n+Number(r.cost),0);html+=`<button type="button" data-cal="${day}" aria-label="${day}${rs.length?' '+money(sum):' 記録なし'}" aria-pressed="${day===selectedDay}" class="calday ${day===dateNow()?'today':''} ${day===selectedDay?'selected':''}">${d}${rs.length?`<strong>${money(sum)}</strong>`:''}</button>`}$('#calendar').innerHTML=html;let selected=db.records.filter(r=>r.date===selectedDay);$('#calDetail').innerHTML=`<b>${esc(selectedDay)}</b>：${selected.length?selected.map(r=>`${r.fund==='savings'?'【贅沢】':''}${esc(r.meal)} ${esc(r.name)} ${money(r.cost)}`).join(' ／ '):'記録なし'}`}
 function pastSavings(records,budget,month){records=records.filter(r=>r.fund!=="savings");const totals={};for(const r of records){const m=r.date.slice(0,7);if(m<month)totals[m]=(totals[m]||0)+Number(r.cost)}return {count:Object.keys(totals).length,total:Object.entries(totals).reduce((n,[m,c])=>n+budget*new Date(+m.slice(0,4),+m.slice(5),0).getDate()-c,0)}}
 function monthlyStats(records,budget,today){records=records.filter(r=>r.fund!=="savings");const current=today.slice(0,7), totals=new Map();for(const r of records){if(r.date>today)continue;const m=r.date.slice(0,7);totals.set(m,(totals.get(m)||0)+Number(r.cost))}if(!totals.has(current))totals.set(current,0);return [...totals].sort((a,b)=>b[0].localeCompare(a[0])).map(([month,cost])=>{const days=month===current?Number(today.slice(8)):new Date(+month.slice(0,4),+month.slice(5),0).getDate();return {month,cost,days,balance:budget*days-cost,average:cost/days,current:month===current}})}
 function renderMonthlyStats(){const data=monthlyStats(db.records,Number(db.budget),dateNow());$('#monthlyStats').innerHTML=data.map(r=>`<div class="monthly-row"><b>${r.month.slice(0,4)}年${Number(r.month.slice(5))}月 ${r.current?'（今日まで）':''}</b><div class="monthly-values"><div><small>食費合計</small><strong>${money(r.cost)}</strong></div><div><small>${r.balance<0?'予算超過':'節約額'}</small><strong class="${r.balance<0?'monthly-over':'monthly-good'}">${r.balance<0?'−':'+'}${money(Math.abs(r.balance))}</strong></div><div><small>1日平均</small><strong>${money(r.average)}</strong></div></div></div>`).join('')}
-function renderHome(){let normal=db.records.filter(r=>r.fund!=="savings");let day=dateNow(),month=day.slice(0,7),todayRecords=normal.filter(r=>r.date===day),monthRecords=normal.filter(r=>r.date.startsWith(month)),todayCost=todayRecords.reduce((n,r)=>n+Number(r.cost),0),monthCost=monthRecords.reduce((n,r)=>n+Number(r.cost),0),budget=Number(db.budget),days=new Date(Number(month.slice(0,4)),Number(month.slice(5)),0).getDate(),elapsed=Number(day.slice(8)),toDate=normal.filter(r=>r.date>=month+'-01'&&r.date<=day).reduce((n,r)=>n+Number(r.cost),0),balance=budget*elapsed-toDate;const past=pastSavings(db.records,budget,month);const spent=savingsSpent(db.records), remaining=past.total-spent;$('#pastSavings').textContent=(remaining<0?'−':'')+money(Math.abs(remaining));$('#pastSavingsNote').textContent=`先月までの節約額 ${money(past.total)} ／ 贅沢に使用 ${money(spent)}`;renderLuxury();$('#todayTotal').textContent=money(todayCost);$('#todayRemaining').textContent=todayCost<=budget?'残り '+money(budget-todayCost):money(todayCost-budget)+' オーバー';$('#monthTotal').textContent=money(monthCost);$('#monthCount').textContent=monthRecords.length+'件の記録';$('#budgetText').textContent=todayCost<=budget?`今日の残り ${money(budget-todayCost)} ／ ${money(budget)}`:`今日の予算を ${money(todayCost-budget)} 超過`;$('#budgetBar').style.width=Math.min(todayCost/budget*100,100)+'%';$('#budgetBar').classList.toggle('over',todayCost>budget);$('#monthBudget').textContent=money(budget*days);$('#monthBalance').textContent=(balance>=0?'+':'−')+money(Math.abs(balance));$('#monthBalanceNote').textContent=balance>=0?'今日までに節約できた金額':'今日までの予算を超過';$('#monthBar').style.width=Math.min(monthCost/(budget*days)*100,100)+'%';$('#monthBar').classList.toggle('over',monthCost>budget*days);$('#monthSummary').textContent=`今月の使用 ${money(monthCost)} ／ 月予算 ${money(budget*days)}（今日までの予算 ${money(budget*elapsed)}）`;$('#recent').innerHTML=[...db.records].sort((a,b)=>b.date.localeCompare(a.date)||(b.created||0)-(a.created||0)).slice(0,5).map(r=>`<div class="item"><div class="info"><b>${esc(r.name)}</b><small>${esc(r.date)}・${esc(r.meal)}${r.fund==='savings'?'・節約貯金':''}</small></div><b>${money(r.cost)}</b></div>`).join('')||'<div class="empty">まだ食事の記録がありません</div>';renderCalendar()}
+function renderHome(){let normal=db.records.filter(r=>r.fund!=="savings");let day=dateNow(),month=day.slice(0,7),todayRecords=normal.filter(r=>r.date===day),monthRecords=normal.filter(r=>r.date.startsWith(month)),todayCost=todayRecords.reduce((n,r)=>n+Number(r.cost),0),monthCost=monthRecords.reduce((n,r)=>n+Number(r.cost),0),budget=Number(db.budget),days=new Date(Number(month.slice(0,4)),Number(month.slice(5)),0).getDate(),elapsed=Number(day.slice(8)),toDate=normal.filter(r=>r.date>=month+'-01'&&r.date<=day).reduce((n,r)=>n+Number(r.cost),0),balance=budget*elapsed-toDate;const past=pastSavings(db.records,budget,month);
+  const spent=savingsSpent(db.records),remaining=past.total-spent;
+  const date=new Date(day+'T12:00:00');
+  $('#homeDate').textContent=new Intl.DateTimeFormat('ja-JP',{year:'numeric',month:'long',day:'numeric',weekday:'short'}).format(date);
+  $('#pastSavings').textContent=(remaining<0?'−':'')+money(Math.abs(remaining));
+  $('#pastSavingsNote').textContent=`先月までの節約額 ${money(past.total)} ／ 贅沢に使用 ${money(spent)}`;
+  renderLuxury();
+
+  $('#todayTotal').textContent=money(todayCost);
+  const todayBalance=$('#todayRemaining');
+  todayBalance.textContent=todayCost<=budget?'残り '+money(budget-todayCost):money(todayCost-budget)+' 超過';
+  todayBalance.classList.toggle('over',todayCost>budget);
+  $('#budgetText').textContent='1日の予算 '+money(budget);
+  const dailyPercent=Math.max(0,Math.round(todayCost/budget*100));
+  const gauge=$('#todayBudgetMeter');
+  gauge.style.setProperty('--budget-progress',Math.min(100,dailyPercent)+'%');
+  gauge.classList.toggle('over',todayCost>budget);
+  gauge.removeAttribute('aria-hidden');
+  gauge.setAttribute('role','img');
+  gauge.setAttribute('aria-label',`今日の予算の${dailyPercent}%を使用`);
+  $('#todayBudgetPercent').textContent=dailyPercent>999?'999%超':dailyPercent+'%';
+
+  $('#monthTotal').textContent=money(monthCost);
+  $('#monthCount').textContent=monthRecords.length+'件';
+  $('#monthBudget').textContent=money(budget*days);
+  $('#monthBalance').textContent=(balance>=0?'+':'−')+money(Math.abs(balance));
+  $('#monthBalance').classList.toggle('over',balance<0);
+  $('#monthBalanceNote').textContent=balance>=0?'今日までの節約額':'今日までの予算超過';
+  $('#monthBar').style.width=Math.min(monthCost/(budget*days)*100,100)+'%';
+  $('#monthBar').classList.toggle('over',monthCost>budget*days);
+  const monthLabel=`今月の食費 ${money(monthCost)} ／ 月予算 ${money(budget*days)}`;
+  $('#monthBudgetMeter').setAttribute('aria-label',monthLabel);
+  $('#monthSummary').textContent='今日までの予算 '+money(budget*elapsed);
+  $('#recent').innerHTML=[...db.records].sort((a,b)=>b.date.localeCompare(a.date)||(b.created||0)-(a.created||0)).slice(0,5).map(r=>`<div class="item"><div class="info"><b>${esc(r.name)}</b><small>${esc(r.date)}・${esc(r.meal)}${r.fund==='savings'?'・節約貯金':''}</small></div><b>${money(r.cost)}</b></div>`).join('')||'<div class="empty">まだ食事の記録がありません</div>';
+  renderWeekChart();
+  renderCalendar();
+}
+function renderWeekChart(){
+  const today=dateNow();
+  const start=planShift(today,-6);
+  const totals=new Map();
+  for(const record of db.records){
+    if(record.date>=start&&record.date<=today)totals.set(record.date,(totals.get(record.date)||0)+Number(record.cost));
+  }
+  const scale=Math.max(1,...totals.values());
+  if(!weekDay||weekDay<start||weekDay>today)weekDay=today;
+  const label=date=>new Intl.DateTimeFormat('ja-JP',{month:'numeric',day:'numeric',weekday:'short',timeZone:'UTC'}).format(new Date(date+'T00:00:00Z'));
+  $('#weekChart').innerHTML=Array.from({length:7},(_,index)=>{
+    const date=planShift(start,index);
+    const value=totals.get(date)||0;
+    const caption=label(date);
+    return `<button type="button" class="week-day" data-week-day="${date}" aria-pressed="${date===weekDay}" aria-label="${caption} ${money(value)}"><span class="week-track" aria-hidden="true"><span style="--bar-height:${Math.max(0,value/scale)*100}%"></span></span><span class="week-label" aria-hidden="true">${Number(date.slice(5,7))+'/'+Number(date.slice(8))}</span></button>`;
+  }).join('');
+  $('#weekDetail').textContent=`${label(weekDay)}の支出 ${money(totals.get(weekDay)||0)}`;
+}
+let weekDay='';
+
 function savingsSpent(records){return records.filter(r=>r.fund==='savings').reduce((n,r)=>n+Number(r.cost),0)}
 function availableSavings(records,budget,month){return pastSavings(records,budget,month).total-savingsSpent(records)}
 function renderLuxury(){const list=db.records.filter(r=>r.fund==='savings').sort((a,b)=>b.date.localeCompare(a.date));$('#luxuryHistory').innerHTML=list.length?'<small>贅沢の履歴</small>'+list.map(r=>`<div class="item"><div class="info"><b>${esc(r.name)} ${money(r.cost)}</b><small>${esc(r.date)}</small></div><button data-lux-edit="${esc(r.id)}">編集</button><button class="danger" data-lux-delete="${esc(r.id)}">取り消す</button></div>`).join(''):'';fundHint()}
@@ -231,9 +321,18 @@ function initRestore(){
     notice('復元しました');
   };
 }
-function init(){$('#fundSource').onchange=fundHint;$('#luxuryStart').onclick=()=>{resetRecord();switchTab('records');setMode('direct');$('#fundSource').value='savings';fundHint()};$('#luxuryHistory').onclick=e=>{const b=e.target.closest('button');if(b?.dataset.luxEdit)editRecord(b.dataset.luxEdit);else if(b?.dataset.luxDelete)deleteRecord(b.dataset.luxDelete)};for(let b of $$('[data-tab]'))b.onclick=()=>switchTab(b.dataset.tab);for(let b of $$('[data-goto]'))b.onclick=()=>switchTab(b.dataset.goto);$('#stockDate').value=dateNow();$('#recordDate').value=dateNow();$('#filterMonth').value=dateNow().slice(0,7);$('#stockKind').onchange=stockKind;$('#stockTax').onchange=taxPreview;$('#stockPrice').oninput=taxPreview;$('#stockForm').onsubmit=e=>{e.preventDefault();let name=$('#stockName').value.trim(),fixed=$('#stockKind').value==='fixed',unit=$('#stockUnit').value,qty=Number($('#stockQty').value),price=Number($('#stockPrice').value),date=$('#stockDate').value;if(!name||$('#stockPrice').value===''||!Number.isFinite(price)||price<0||(!fixed&&(!(qty>0)||!date))){alert('入力内容を確認してください');return}let existing=catalog().filter(f=>f.name===name);if(existing.some(f=>f.unit!==unit||f.fixed!==fixed)){alert('同じ食材名は単位と管理方法を統一してください');return}const next=structuredClone(db),taxed=fixed?price*Number($('#stockTax').value):taxAmount(price,$('#stockTax').value);if(fixed){let item=next.fixedItems.find(f=>f.name===name&&f.unit===unit);if(item){if(!confirm(`${name} の単価を ${money(taxed)} に更新しますか？`))return;item.price=taxed}else next.fixedItems.push({id:uid(),name,unit,price:taxed})}else next.stocks.push({id:uid(),name,unit,qty,remaining:qty,price:taxed,date,created:Date.now()});nsaveProfile(next,name,unit);nrecalculate(next,nkey({name,unit}));if(commit(next)){e.target.reset();nset('stockN');$('#stockNBasis').value=100;$('#stockNSource').value='';$('#stockDate').value=dateNow();stockKind();taxPreview();notice(`${name} を登録しました`)}};
+function init(){$('#fundSource').onchange=fundHint;$('#luxuryStart').onclick=()=>{resetRecord();switchTab('records');setMode('direct');$('#fundSource').value='savings';fundHint()};$('#luxuryHistory').onclick=e=>{const b=e.target.closest('button');if(b?.dataset.luxEdit)editRecord(b.dataset.luxEdit);else if(b?.dataset.luxDelete)deleteRecord(b.dataset.luxDelete)};initNavigation();$('#stockDate').value=dateNow();$('#recordDate').value=dateNow();$('#filterMonth').value=dateNow().slice(0,7);$('#stockKind').onchange=stockKind;$('#stockTax').onchange=taxPreview;$('#stockPrice').oninput=taxPreview;$('#stockForm').onsubmit=e=>{e.preventDefault();let name=$('#stockName').value.trim(),fixed=$('#stockKind').value==='fixed',unit=$('#stockUnit').value,qty=Number($('#stockQty').value),price=Number($('#stockPrice').value),date=$('#stockDate').value;if(!name||$('#stockPrice').value===''||!Number.isFinite(price)||price<0||(!fixed&&(!(qty>0)||!date))){alert('入力内容を確認してください');return}let existing=catalog().filter(f=>f.name===name);if(existing.some(f=>f.unit!==unit||f.fixed!==fixed)){alert('同じ食材名は単位と管理方法を統一してください');return}const next=structuredClone(db),taxed=fixed?price*Number($('#stockTax').value):taxAmount(price,$('#stockTax').value);if(fixed){let item=next.fixedItems.find(f=>f.name===name&&f.unit===unit);if(item){if(!confirm(`${name} の単価を ${money(taxed)} に更新しますか？`))return;item.price=taxed}else next.fixedItems.push({id:uid(),name,unit,price:taxed})}else next.stocks.push({id:uid(),name,unit,qty,remaining:qty,price:taxed,date,created:Date.now()});nsaveProfile(next,name,unit);nrecalculate(next,nkey({name,unit}));if(commit(next)){e.target.reset();nset('stockN');$('#stockNBasis').value=100;$('#stockNSource').value='';$('#stockDate').value=dateNow();stockKind();taxPreview();notice(`${name} を登録しました`)}};
 $('#addRecipeRow').onclick=()=>addRow('#ingredientRows');$('#addQuickRow').onclick=()=>addRow('#quickRows');$('#recipeForm').onsubmit=e=>{e.preventDefault();let name=$('#recipeName').value.trim(),items=rows('#ingredientRows');if(!name||!checkRows(items)){alert('レシピ名・食材・使用量を入力してください');return}let next=structuredClone(db);try{saveRecipe(next,{name,ingredients:items,memo:$("#recipeMemo").value},editingRecipe)}catch(e){alert(e.message);return}if(commit(next)){resetRecipe();notice("レシピを保存しました")}};
 $$('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));$('#recordRecipe').onchange=loadMealRecipe;$('#recipeCancel').onclick=resetRecipe;$('#recipeSearch').oninput=renderRecipes;$('#recipeNew').onclick=()=>{resetRecipe();$('#recipeEditor').hidden=false;$('#recipeName').focus()};$('#recordCancel').onclick=resetRecord;$('#recordForm').onsubmit=e=>{e.preventDefault();recordMeal()};$('#filterMonth').onchange=renderRecords;
+$('#weekChart').onclick=event=>{
+  const button=event.target.closest('[data-week-day]');
+  if(!button)return;
+  weekDay=selectedDay=button.dataset.weekDay;
+  calendarMonth=selectedDay.slice(0,7);
+  renderWeekChart();
+  renderCalendar();
+  $('#weekChart [data-week-day="'+weekDay+'"]').focus({preventScroll:true});
+};
 $('#calPrev').onclick=()=>shiftMonth(-1);$('#calNext').onclick=()=>shiftMonth(1);$('#calendar').onclick=e=>{let b=e.target.closest('[data-cal]');if(b){selectedDay=b.dataset.cal;renderCalendar()}};
 $('#saveBudget').onclick=()=>{let n=Number($('#dailyBudget').value);if(!Number.isInteger(n)||n<=0){alert('1円以上の整数を入力してください');return}let next=structuredClone(db);next.budget=n;if(commit(next))notice('予算を保存しました')};
 $('#exportData').onclick=()=>downloadBackup(JSON.stringify(db,null,2),`mogumogu-backup-${dateNow()}.json`);
