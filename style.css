@@ -68,16 +68,16 @@ header #headerShare{margin-left:auto;flex-shrink:0;white-space:nowrap;padding:8p
 
 /* Ver.9.7 — app shell and dashboard */
 :root {
-  --page: #edf3f7;
-  --surface: #fff;
-  --ink: #17334e;
-  --muted: #506679;
-  --line: #d6e1e9;
-  --blue: #dceef9;
-  --blue-strong: #22577d;
-  --blue-dark: #194567;
-  --yellow: #fbf1d9;
-  --rose: #f8e8ea;
+  --page: #f7f3ec;
+  --surface: #fffcf7;
+  --ink: #2f3332;
+  --muted: #615b50;
+  --line: #e4d9ca;
+  --blue: #e4edf1;
+  --blue-strong: #285a72;
+  --blue-dark: #244c60;
+  --yellow: #f8ebcd;
+  --rose: #f5e2df;
   --danger: #873c4b;
   --radius: 16px;
   background: var(--page);
@@ -140,8 +140,8 @@ header #headerShare{margin-left:auto;flex-shrink:0;white-space:nowrap;padding:8p
   white-space: nowrap;
 }
 .tabs button span { width: 1.25em; color: var(--blue-strong); font-size: 1.28rem; text-align: center; line-height: 1; }
-.tabs button.active { border-color: #c7deed; background: var(--blue); color: var(--ink); }
-.tabs button:hover { background: #e4eef5; }
+.tabs button.active { border-color: #d9e2e5; background: var(--blue); color: var(--ink); }
+.tabs button:hover { background: #efe8dd; }
 #navMoreToggle { display: none; }
 
 .page-heading {
@@ -153,6 +153,54 @@ header #headerShare{margin-left:auto;flex-shrink:0;white-space:nowrap;padding:8p
   margin-bottom: 20px;
 }
 .page-heading h2 { margin: 0; font-size: clamp(1.55rem, 4vw, 2.1rem); line-height: 1.18; letter-spacing: .015em; }
+/* Sora uses the existing sprite stage at the top of the home view. */
+.meal-hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-template-areas: "copy sora" "actions sora";
+  grid-template-rows: 1fr auto;
+  align-items: end;
+  gap: 15px 20px;
+  padding: clamp(22px, 4vw, 45px);
+  margin-bottom: 18px;
+  border: 1px solid #ead4b9;
+  border-radius: 23px;
+  background: linear-gradient(105deg, #fcf1de 12%, #f5dfc4 100%);
+}
+.meal-hero-copy { grid-area: copy; min-width: 0; }
+.meal-hero h2 {
+  max-width: 11em;
+  margin: 8px 0 10px;
+  color: #4a392c;
+  font-size: clamp(1.65rem, 4.2vw, 3.5rem);
+  line-height: 1.16;
+  letter-spacing: .015em;
+  overflow-wrap: anywhere;
+}
+.meal-hero h2 span { display: block; }
+.meal-hero #dogMessage {
+  margin: 0;
+  color: #674f3d;
+  font-size: clamp(.82rem, 1.5vw, 1rem);
+}
+.meal-hero-sora { grid-area: sora; align-self: center; min-width: 0; }
+.meal-hero .pet-stage {
+  height: clamp(160px, 22vw, 260px);
+  background:
+    radial-gradient(ellipse 35% 9% at 50% 86%, #d9ad8270 98%, transparent),
+    radial-gradient(ellipse 38% 42% at 50% 50%, #fff5df 98%, transparent);
+}
+.meal-hero .pet {
+  width: min(70%, 246px);
+  height: auto;
+  aspect-ratio: 1;
+}
+.meal-hero .home-actions { grid-area: actions; }
+.meal-hero #homeTodayPlan { background: #fffbf4; }
+.calday:not(.selected):not(.blank) { background: #fbf7f0; border-color: #e8dece; }
+.calday.blank { background: transparent; }
+
 .home-date { margin: 0 0 5px; color: var(--muted); font-size: .82rem; font-weight: 650; }
 .home-actions { gap: 8px; }
 #homePrepCount {
@@ -177,9 +225,9 @@ small, .muted { color: var(--muted); }
 button, .filebutton {
   min-height: 42px;
   padding: 8px 13px;
-  border: 1px solid #cadbe7;
+  border: 1px solid #ded0bf;
   border-radius: 9px;
-  background: #f3f8fb;
+  background: #f8f3eb;
   color: var(--blue-dark);
   font-weight: 650;
   overflow-wrap: anywhere;
@@ -199,15 +247,15 @@ button.text-action {
   background: transparent;
   font-size: .84rem;
 }
-input, select, textarea { color: var(--ink); min-width: 0; border-color: #c1d3e1; }
+input, select, textarea { color: var(--ink); min-width: 0; border-color: #d8c9b8; }
 textarea, pre { overflow-wrap: anywhere; }
 textarea { line-height: 1.6; }
 .item .row { min-width: 0; }
 .item button { font-size: .82rem; padding-inline: 10px; }
 .item .info + .row { flex-shrink: 1; }
 .item .info + b { white-space: nowrap; }
-.hint { background: #edf5fa; }
-.modebuttons { gap: 5px; padding: 4px; border-radius: 11px; background: #eaf2f8; }
+.hint { background: #f2ecdf; }
+.modebuttons { gap: 5px; padding: 4px; border-radius: 11px; background: #eee7db; }
 .modebuttons button { border-color: transparent; background: transparent; }
 .modebuttons button.active { background: var(--blue-strong); }
 .n-tabs button.active { background: var(--blue); color: var(--ink); border-color: #98bfd8; }
@@ -216,7 +264,7 @@ textarea { line-height: 1.6; }
 .home-dashboard {
   display: grid;
   grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
-  grid-template-areas: "today month" "trend side" "calendar side" "savings pet" "monthly monthly";
+  grid-template-areas: "today month" "trend side" "calendar side" "savings savings" "monthly monthly";
   gap: 16px;
   align-items: start;
 }
@@ -237,8 +285,8 @@ textarea { line-height: 1.6; }
   align-items: center;
   gap: 10px 16px;
   min-height: 100%;
-  background: #dceefa;
-  border-color: #c6dfee;
+  background: #fffcf6;
+  border-color: #e5d7c5;
 }
 .budget-feature h3 { color: var(--blue-dark); }
 .budget-amount {
@@ -253,7 +301,7 @@ textarea { line-height: 1.6; }
   display: inline-block;
   padding: 3px 9px;
   border-radius: 7px;
-  background: #f7fbfe;
+  background: #eef2ee;
   color: var(--blue-dark);
   font-size: .84rem;
   font-weight: 700;
@@ -267,7 +315,7 @@ textarea { line-height: 1.6; }
   width: clamp(74px, 11vw, 116px);
   aspect-ratio: 1;
   border-radius: 50%;
-  background: conic-gradient(var(--gauge-color) var(--budget-progress), #bcd6e8 0);
+  background: conic-gradient(var(--gauge-color) var(--budget-progress), #e5ded0 0);
   font-size: clamp(.9rem, 2.3vw, 1.28rem);
   font-weight: 750;
 }
@@ -278,7 +326,7 @@ textarea { line-height: 1.6; }
   width: 82%;
   height: 82%;
   border-radius: 50%;
-  background: #dceefa;
+  background: #fffcf6;
   font-variant-numeric: tabular-nums;
 }
 .budget-caption { grid-column: 1/-1; margin: 0; color: var(--muted); font-size: .82rem; }
@@ -311,14 +359,14 @@ textarea { line-height: 1.6; }
   font-size: .72rem;
   font-variant-numeric: tabular-nums;
 }
-.week-day[aria-pressed="true"] { background: #e7f2f9; border-color: #c8dfed; }
+.week-day[aria-pressed="true"] { background: #f2ece1; border-color: #e4d6c5; }
 .week-track {
   width: min(58%, 26px);
   height: 100%;
   display: flex;
   align-items: end;
   border-radius: 4px;
-  background: #eff5f9;
+  background: #f0e9dd;
   overflow: hidden;
 }
 .week-track span { width: 100%; height: var(--bar-height); border-radius: 4px; background: #77a8c7; }
@@ -326,7 +374,7 @@ textarea { line-height: 1.6; }
 .week-detail { margin: 9px 0 0; font-size: .85rem; color: var(--blue-dark); font-weight: 650; }
 
 .home-side { grid-area: side; display: grid; gap: 16px; min-width: 0; }
-.home-dashboard .home-nutrition { background: #f4f9fc; }
+.home-dashboard .home-nutrition { background: #f4f1e8; }
 .nutrition-summary { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px 14px; margin: 0; }
 .nutrition-summary > div { padding-top: 7px; border-top: 1px solid var(--line); }
 .nutrition-summary dt { color: var(--muted); font-size: .77rem; }
@@ -346,8 +394,7 @@ textarea { line-height: 1.6; }
 .home-savings > strong { display: block; margin: 4px 0; font-size: clamp(1.4rem, 3vw, 2rem); }
 .home-savings p { font-size: .82rem; }
 .home-savings .list:empty { display: none; }
-.home-dashboard .dogbox { grid-area: pet; background: #f3f7fb; }
-.dogbox > b { font-size: .86rem; }
+
 .home-dashboard .home-monthly { grid-area: monthly; padding-block: 14px; }
 .home-monthly summary { font-weight: 750; cursor: pointer; }
 .home-monthly .muted { font-size: .8rem; }
@@ -415,11 +462,22 @@ footer { padding-top: 12px; }
 @media (max-width: 600px) {
   .app-header-inner { min-height: 56px; }
   .app-header #headerShare { min-height: 38px; font-size: .82rem; }
-  .home-dashboard { grid-template-columns: minmax(0,1fr); grid-template-areas: "today" "month" "trend" "nutrition" "recent" "calendar" "savings" "pet" "monthly"; gap: 12px; }
+  .home-dashboard { grid-template-columns: minmax(0,1fr); grid-template-areas: "today" "month" "trend" "nutrition" "recent" "calendar" "savings" "monthly"; gap: 12px; }
   .home-side { display: contents; }
   .home-nutrition { grid-area: nutrition; }
   .home-recent { grid-area: recent; }
   .page-heading { gap: 10px; margin-bottom: 14px; }
+  .meal-hero {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    grid-template-areas: "copy sora" "actions actions";
+    align-items: center;
+    gap: 12px 4px;
+    padding: 14px;
+    margin-bottom: 12px;
+  }
+  .meal-hero h2 { font-size: clamp(1.12rem, 5.2vw, 1.7rem); }
+  .meal-hero .pet-stage { height: clamp(96px, 35vw, 150px); }
+  .meal-hero .pet { width: min(100%, 148px); }
   .home-actions { width: 100%; }
   .home-actions button { flex: 1 1 auto; font-size: .88rem; }
   .home-dashboard .budget-feature { padding: 15px 16px; }

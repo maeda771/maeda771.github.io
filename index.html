@@ -1,4 +1,4 @@
-<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>もぐもぐ家計簿 🐾</title><link rel="stylesheet" href="style.css?v=9.7"></head><body class="locked">
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>もぐもぐ家計簿 🐾</title><link rel="stylesheet" href="style.css?v=9.7-sora"></head><body class="locked">
 <section id="loginGate" class="login-gate" aria-label="ログイン画面"><div class="login-panel"><img src="assets/puppy.png" alt="白いわんこ"><h1>おかえりなさい 🐾</h1><p>もぐもぐ家計簿</p><form id="loginForm"><label for="loginPassword">パスワード</label><input id="loginPassword" type="password" autocomplete="current-password" required placeholder="パスワードを入力"><p id="loginError" class="login-error" role="alert"></p><button class="primary" type="submit">ログインする</button></form><small>この端末では次回から自動で開きます</small></div></section>
 <header class="app-header">
   <div class="app-header-inner">
@@ -22,11 +22,18 @@
   <div class="app-content">
     <div id="notice" role="status" aria-live="polite"></div>
 <section id="home" aria-labelledby="homeTitle">
-  <div class="page-heading">
-    <div><p class="home-date" id="homeDate"></p><h2 id="homeTitle">ホーム</h2></div>
+  <div class="meal-hero">
+    <div class="meal-hero-copy">
+      <p class="home-date" id="homeDate"></p>
+      <h2 id="homeTitle">そらと、<wbr><span>いただきます。</span></h2>
+      <p id="dogMessage" role="status">今日も一緒にごはん。</p>
+    </div>
+    <div class="meal-hero-sora">
+      <div class="pet-stage"><img class="butterfly-prop" src="assets/pet-butterfly.svg" alt=""><div class="pet" id="pet" role="button" tabindex="0" aria-label="そらをなでる"><img src="assets/puppy.png" alt=""><div class="pet-eyes"></div><div class="pet-paw">🐾</div><div class="pet-bowl">🍚</div><div class="pet-hearts">♡ ♡</div></div></div>
+    </div>
     <div class="row home-actions">
-      <button type="button" id="homeTodayPlan">今日の献立 <span id="homePrepCount" hidden></span></button>
       <button type="button" class="primary" data-goto="records">＋ 食事を記録</button>
+      <button type="button" id="homeTodayPlan">今日の献立 <span id="homePrepCount" hidden></span></button>
     </div>
   </div>
 
@@ -83,11 +90,6 @@
       <p class="muted">贅沢に使った金額は節約貯金から引かれます。</p>
       <button type="button" id="luxuryStart">＋ 節約貯金で贅沢する</button>
       <div id="luxuryHistory" class="list space"></div>
-    </div>
-
-    <div class="dogbox">
-      <div class="pet-stage"><img class="butterfly-prop" src="assets/pet-butterfly.svg" alt=""><div class="pet" id="pet" role="button" tabindex="0" aria-label="わんこをなでる"><img src="assets/puppy.png" alt="青いバンダナの白い犬"><div class="pet-eyes"></div><div class="pet-paw">🐾</div><div class="pet-bowl">🍚</div><div class="pet-hearts">♡ ♡</div></div></div>
-      <b id="dogMessage">今日もおいしく食べよう！</b>
     </div>
 
     <div class="home-monthly">
