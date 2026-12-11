@@ -5,7 +5,7 @@ const money=n=>'¥'+Math.round(Number(n)||0).toLocaleString('ja-JP');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`;
 const fresh=()=>({stocks:[],fixedItems:[],recipes:[],records:[],budget:300});
-function valid(d){return d&&Array.isArray(d.stocks)&&Array.isArray(d.recipes)&&Array.isArray(d.records)&&Number(d.budget)>0}
+function valid(d){return d&&Array.isArray(d.stocks)&&Array.isArray(d.recipes)&&Array.isArray(d.records)&&isBudgetAmount(Number(d.budget))}
 let db;try{db=JSON.parse(localStorage.getItem(KEY));if(!valid(db))db=fresh()}catch{db=fresh()}
 db.fixedItems=Array.isArray(db.fixedItems)?db.fixedItems:[];
 let editingRecipe=null, editingRecord=null, copiedMealName=null;
@@ -137,7 +137,7 @@ function setMode(m){if(editingRecord&&db.records.find(r=>r.id===editingRecord)?.
 function restored(next,r){for(const u of r?.used||[]){const lot=next.stocks.find(s=>s.id===u.stockId);if(lot)lot.remaining=Math.min(Number(lot.qty),Number((Number(lot.remaining)+Number(u.qty)).toFixed(8)))}return next}
 function withDB(next,fn){const old=db;db=next;try{return fn()}finally{db=old}}
 function estimate(items){const q=ingredientPrices(items,true);return {total:q.total,missing:q.missing};}
-function preview(){npreview();showIngredientPrices('#ingredientRows',rows('#ingredientRows'));const previous=db.records.find(r=>r.id===editingRecord);withDB(restored(structuredClone(db),previous),()=>{for(const selector of ['#quickRows','#mealRecipeRows'])showIngredientPrices(selector,rows(selector));});const ri=rows('#ingredientRows').filter(i=>i.name&&i.qty>0);const est=estimate(ri);$('#recipeCost').textContent=ri.length?'材料費の目安：'+money(est.total)+(est.missing.length?'（単価不明：'+est.missing.join('、')+'）':'')+' ／ 1日予算 '+money(db.budget):'材料と分量を入力すると金額が表示されます';let items=mode==='recipe'?rows('#mealRecipeRows'):rows('#quickRows');const out=mode==='recipe'?$('#recipePreview'):$('#quickPreview');if(!checkRows(items)){out.textContent='食材と使用量を入力してね';return}let old=db.records.find(r=>r.id===editingRecord);let q=withDB(restored(structuredClone(db),old),()=>quote(items));out.textContent=q.error||(q.need.length?'⚠ 在庫不足：'+q.need.join('、'):'税込の食費：約'+money(q.total)+(old&&JSON.stringify(items)===JSON.stringify(old.ingredients)?'（分量が同じ場合は記録済み '+money(old.cost)+' を維持）':''));}
+function preview(){npreview();showIngredientPrices('#ingredientRows',rows('#ingredientRows'));const previous=db.records.find(r=>r.id===editingRecord);withDB(restored(structuredClone(db),previous),()=>{for(const selector of ['#quickRows','#mealRecipeRows'])showIngredientPrices(selector,rows(selector));});const ri=rows('#ingredientRows').filter(i=>i.name&&i.qty>0);const est=estimate(ri);$('#recipeCost').textContent=ri.length?'材料費の目安：'+money(est.total)+(est.missing.length?'（単価不明：'+est.missing.join('、')+'）':'')+' ／ 1日予算 '+money(budgetForMonth(db,dateNow().slice(0,7))):'材料と分量を入力すると金額が表示されます';let items=mode==='recipe'?rows('#mealRecipeRows'):rows('#quickRows');const out=mode==='recipe'?$('#recipePreview'):$('#quickPreview');if(!checkRows(items)){out.textContent='食材と使用量を入力してね';return}let old=db.records.find(r=>r.id===editingRecord);let q=withDB(restored(structuredClone(db),old),()=>quote(items));out.textContent=q.error||(q.need.length?'⚠ 在庫不足：'+q.need.join('、'):'税込の食費：約'+money(q.total)+(old&&JSON.stringify(items)===JSON.stringify(old.ingredients)?'（分量が同じ場合は記録済み '+money(old.cost)+' を維持）':''));}
 function loadRows(target,items){$(target).innerHTML='';for(const i of items)addRow(target,foodKey(i),i.qty);if(!items.length&&target!=='#mealRecipeRows')addRow(target)}
 function loadMealRecipe(){let r=db.recipes.find(r=>r.id===$('#recordRecipe').value);loadRows('#mealRecipeRows',r?.ingredients||[]);preview()}
 function resetRecipe(){editingRecipe=null;$('#recipeName').value='';$('#recipeMemo').value='';$('#recipeHeading').textContent='レシピを保存';$('#recipeSave').textContent='レシピを保存';$('#recipeEditor').hidden=true;loadRows('#ingredientRows',[])}
@@ -164,14 +164,24 @@ function copyRecord(id) {
 }
 function renderRecords(){const month=$('#filterMonth').value;let list=[...db.records].filter(r=>!month||r.date.startsWith(month)).sort((a,b)=>b.date.localeCompare(a.date)||(b.created||0)-(a.created||0));$('#recordList').innerHTML=list.map(r=>`<div class="item"><div class="info"><b>${esc(r.name)} — ${money(r.cost)}</b><small>${esc(r.date)}・${esc(r.meal)}・${r.fund==='savings'?'節約貯金・':''}${r.mode==='direct'?'直接入力':r.mode==='ingredient'?'食材から':'レシピから'}</small></div><div class="row"><button data-edit-record="${esc(r.id)}">編集</button>${!r.batchId&&(r.mode==='direct'||r.ingredients?.length)?`<button data-copy-record="${esc(r.id)}">内容をコピー</button>`:''}<button class="danger" data-delete-record="${esc(r.id)}">取り消す</button></div></div>`).join('')||'<div class="empty">この月の食事記録はありません</div>'}
 function renderCalendar(){const [y,m]=calendarMonth.split('-').map(Number),start=new Date(y,m-1,1).getDay(),end=new Date(y,m,0).getDate();$('#calTitle').textContent=`${y}年${m}月`;let html=['日','月','火','水','木','金','土'].map(d=>`<div class="calhead">${d}</div>`).join('')+'<div class="calday blank"></div>'.repeat(start);for(let d=1;d<=end;d++){let day=calendarMonth+'-'+String(d).padStart(2,'0');let rs=db.records.filter(r=>r.date===day);let sum=rs.reduce((n,r)=>n+Number(r.cost),0);html+=`<button type="button" data-cal="${day}" aria-label="${day}${rs.length?' '+money(sum):' 記録なし'}" aria-pressed="${day===selectedDay}" class="calday ${day===dateNow()?'today':''} ${day===selectedDay?'selected':''}">${d}${rs.length?`<strong>${money(sum)}</strong>`:''}</button>`}$('#calendar').innerHTML=html;let selected=db.records.filter(r=>r.date===selectedDay);$('#calDetail').innerHTML=`<b>${esc(selectedDay)}</b>：${selected.length?selected.map(r=>`${r.fund==='savings'?'【贅沢】':''}${esc(r.meal)} ${esc(r.name)} ${money(r.cost)}`).join(' ／ '):'記録なし'}`}
-function pastSavings(records,budget,month){records=records.filter(r=>r.fund!=="savings");const totals={};for(const r of records){const m=r.date.slice(0,7);if(m<month)totals[m]=(totals[m]||0)+Number(r.cost)}return {count:Object.keys(totals).length,total:Object.entries(totals).reduce((n,[m,c])=>n+budget*new Date(+m.slice(0,4),+m.slice(5),0).getDate()-c,0)}}
-function monthlyStats(records,budget,today){records=records.filter(r=>r.fund!=="savings");const current=today.slice(0,7), totals=new Map();for(const r of records){if(r.date>today)continue;const m=r.date.slice(0,7);totals.set(m,(totals.get(m)||0)+Number(r.cost))}if(!totals.has(current))totals.set(current,0);return [...totals].sort((a,b)=>b[0].localeCompare(a[0])).map(([month,cost])=>{const days=month===current?Number(today.slice(8)):new Date(+month.slice(0,4),+month.slice(5),0).getDate();return {month,cost,days,balance:budget*days-cost,average:cost/days,current:month===current}})}
-function renderMonthlyStats(){const data=monthlyStats(db.records,Number(db.budget),dateNow());$('#monthlyStats').innerHTML=data.map(r=>`<div class="monthly-row"><b>${r.month.slice(0,4)}年${Number(r.month.slice(5))}月 ${r.current?'（今日まで）':''}</b><div class="monthly-values"><div><small>食費合計</small><strong>${money(r.cost)}</strong></div><div><small>${r.balance<0?'予算超過':'節約額'}</small><strong class="${r.balance<0?'monthly-over':'monthly-good'}">${r.balance<0?'−':'+'}${money(Math.abs(r.balance))}</strong></div><div><small>1日平均</small><strong>${money(r.average)}</strong></div></div></div>`).join('')}
+function renderBudgetSettings(){
+  const month=dateNow().slice(0,7);
+  $('#dailyBudget').value=budgetForMonth(db,month);
+  $('#budgetMigration').hidden=!!db.budgetHistory;
+  $('#previousBudgetMonth').max=month;
+  $('#currentBudgetMonth').max=month;
+  const history=db.budgetHistory;
+  const entries=isBudgetHistory(history)?Object.entries(history.changes).sort(([a],[b])=>b.localeCompare(a)):[];
+  const rows=entries.map(([month,amount])=>`<div class="row"><time datetime="${month}">${month.replace('-','年')}月から</time><strong>${money(amount)}／日</strong></div>`);
+  if(entries.length)rows.push(`<div class="row"><span>最初の変更より前</span><strong>${money(history.base)}／日</strong></div>`);
+  $('#budgetHistoryList').innerHTML=rows.join('')||'<p class="muted">予算変更履歴はまだありません。</p>';
+}
+function renderMonthlyStats(){const data=monthlyStats(db,dateNow());$('#monthlyStats').innerHTML=data.map(r=>`<div class="monthly-row"><b>${r.month.slice(0,4)}年${Number(r.month.slice(5))}月 ${r.current?'（今日まで）':''}</b><div class="monthly-values"><div><small>食費合計</small><strong>${money(r.cost)}</strong></div><div><small>${r.balance<0?'予算超過':'節約額'}</small><strong class="${r.balance<0?'monthly-over':'monthly-good'}">${r.balance<0?'−':'+'}${money(Math.abs(r.balance))}</strong></div><div><small>1日平均</small><strong>${money(r.average)}</strong></div></div></div>`).join('')}
 function renderHomeAmount(selector,amount) {
   const value=money(Math.abs(amount)).slice(1);
   $(selector).innerHTML=`${amount<0?'−':''}<span class="home-currency">¥</span>${value}`;
 }
-function renderHome(){let normal=db.records.filter(r=>r.fund!=="savings");let day=dateNow(),month=day.slice(0,7),todayRecords=normal.filter(r=>r.date===day),monthRecords=normal.filter(r=>r.date.startsWith(month)),todayCost=todayRecords.reduce((n,r)=>n+Number(r.cost),0),monthCost=monthRecords.reduce((n,r)=>n+Number(r.cost),0),budget=Number(db.budget),days=new Date(Number(month.slice(0,4)),Number(month.slice(5)),0).getDate(),elapsed=Number(day.slice(8)),toDate=normal.filter(r=>r.date>=month+'-01'&&r.date<=day).reduce((n,r)=>n+Number(r.cost),0),balance=budget*elapsed-toDate;const past=pastSavings(db.records,budget,month);
+function renderHome(){let normal=db.records.filter(r=>r.fund!=="savings");let day=dateNow(),month=day.slice(0,7),todayRecords=normal.filter(r=>r.date===day),monthRecords=normal.filter(r=>r.date.startsWith(month)),todayCost=todayRecords.reduce((n,r)=>n+Number(r.cost),0),monthCost=monthRecords.reduce((n,r)=>n+Number(r.cost),0),budget=budgetForMonth(db,month),days=budgetMonthDays(month),elapsed=Number(day.slice(8)),toDate=normal.filter(r=>r.date>=month+'-01'&&r.date<=day).reduce((n,r)=>n+Number(r.cost),0),balance=budget*elapsed-toDate;const past=pastSavings(db,month);
   const spent=savingsSpent(db.records),remaining=past.total-spent;
   const date=new Date(day+'T12:00:00');
   $('#homeDate').textContent=new Intl.DateTimeFormat('ja-JP',{month:'long',day:'numeric',weekday:'short'}).format(date);
@@ -228,11 +238,9 @@ function renderWeekChart(){
 }
 let weekDay='';
 
-function savingsSpent(records){return records.filter(r=>r.fund==='savings').reduce((n,r)=>n+Number(r.cost),0)}
-function availableSavings(records,budget,month){return pastSavings(records,budget,month).total-savingsSpent(records)}
 function renderLuxury(){const list=db.records.filter(r=>r.fund==='savings').sort((a,b)=>b.date.localeCompare(a.date));$('#luxuryHistory').innerHTML=list.length?'<small>贅沢の履歴</small>'+list.map(r=>`<div class="item"><div class="info"><b>${esc(r.name)} ${money(r.cost)}</b><small>${esc(r.date)}</small></div><button data-lux-edit="${esc(r.id)}">編集</button><button class="danger" data-lux-delete="${esc(r.id)}">取り消す</button></div>`).join(''):'';fundHint()}
-function fundHint(){const old=db.records.find(r=>r.id===editingRecord);const balance=availableSavings(db.records,Number(db.budget),dateNow().slice(0,7))+(old?.fund==='savings'?Number(old.cost):0);$('#fundHint').textContent=$('#fundSource').value==='savings'?'使える節約貯金：'+money(Math.max(0,balance))+'（普段の予算には加算しません）':''}
-function render(){renderStocks();renderRecipes();renderRecipeSelect();refreshRows();renderRecords();renderHome();renderHomePlans();renderMonthlyStats();preview();$('#dailyBudget').value=db.budget;nrender();if(typeof planRender==='function')planRender()}
+function fundHint(){const old=db.records.find(r=>r.id===editingRecord);const balance=availableSavings(db,dateNow().slice(0,7))+(old?.fund==='savings'?Number(old.cost):0);$('#fundHint').textContent=$('#fundSource').value==='savings'?'使える節約貯金：'+money(Math.max(0,balance))+'（普段の予算には加算しません）':''}
+function render(){renderStocks();renderRecipes();renderRecipeSelect();refreshRows();renderRecords();renderHome();renderHomePlans();renderMonthlyStats();preview();renderBudgetSettings();nrender();if(typeof planRender==='function')planRender()}
 const petMotions={idle:[1,6,240],blink:[4,6,120],eat:['eat',6,260],run:[6,8,95],scratch:[0,6,170],rub:[0,6,220],happy:[10,5,150],ball:['ball',6,400],curious:[8,8,220],butterfly:[11,8,240]};
 let petFrameTimer,petCurrent='idle'; const petImages={};
 const petChoices=['blink','run','scratch','rub','happy','ball','butterfly','curious'];
@@ -251,7 +259,7 @@ function animate(type='happy'){
  if(type!=='idle')petTimer=setTimeout(()=>animate('idle'),duration[type]||1800);
 }
 window.addEventListener('load',()=>animate('idle'),{once:true});
-function recordMeal(){let date=$('#recordDate').value,meal=$('#meal').value,name,cost,items=[],used=[];const old=db.records.find(r=>r.id===editingRecord);if(editingRecord&&!old){alert('元の記録がありません');return}if(!date)return;let next=restored(structuredClone(db),old);if(mode==='direct'){name=$('#directName').value.trim();cost=Number($('#directPrice').value);if(!name||$('#directPrice').value===''||!Number.isFinite(cost)||cost<0){alert('食事名と金額を入力してください');return}}else{items=rows(mode==='recipe'?'#mealRecipeRows':'#quickRows');let r=db.recipes.find(r=>r.id===$('#recordRecipe').value);name=mode==='recipe'?r?.name:(old?.mode==='recipe'?old.name:(copiedMealName||items.map(i=>i.name).join('・')));if(!name||!checkRows(items)){alert('食材と使用量を入力してください');return}const same=old&&JSON.stringify(items)===JSON.stringify(old.ingredients);if(same){cost=old.cost;used=old.used||[];next=structuredClone(db)}else{const q=withDB(next,()=>quote(items));if(q.error||q.need.length){alert(q.error||'在庫が足りません：'+q.need.join('、'));return}cost=q.total;used=withDB(next,()=>consume(items))}}const fund=$('#fundSource').value;const sameIngredients=old&&JSON.stringify(items)===JSON.stringify(old.ingredients);const nutrition=mode==='direct'?{values:nread('directN'),missing:old?.batchId?(old.nutrition?.missing||{}):{}}:sameIngredients&&old.nutrition?old.nutrition:nmeal(items);if(mode==='direct'&&$('#nRememberDirect').checked){next.directNutritionPresets={...(next.directNutritionPresets||{}),[name]:{cost,values:nutrition.values}}}const rec={id:old?.id||uid(),date,meal,name,fund,cost:Math.round(cost),ingredients:items,used,nutrition,...(old?.batchId?{batchId:old.batchId}:{}),mode:mode==='ingredient'&&old?.mode==='recipe'?'recipe':mode,created:old?.created||Date.now()};next.records=next.records.filter(r=>r.id!==rec.id);next.records.push(rec);if(fund==='savings'&&(date>dateNow()||availableSavings(next.records,Number(next.budget),dateNow().slice(0,7))<0)){alert('節約貯金の残高を超えています。または未来の日付です。');return}if(!commit(next))return;resetRecord();switchTab('home');if(!old){$('#dogMessage').textContent='もぐもぐ！ ごちそうさま 🐾';animate('eat')}notice(old?'食事記録を更新しました':'食事を記録しました！')}
+function recordMeal(){let date=$('#recordDate').value,meal=$('#meal').value,name,cost,items=[],used=[];const old=db.records.find(r=>r.id===editingRecord);if(editingRecord&&!old){alert('元の記録がありません');return}if(!date)return;let next=restored(structuredClone(db),old);if(mode==='direct'){name=$('#directName').value.trim();cost=Number($('#directPrice').value);if(!name||$('#directPrice').value===''||!Number.isFinite(cost)||cost<0){alert('食事名と金額を入力してください');return}}else{items=rows(mode==='recipe'?'#mealRecipeRows':'#quickRows');let r=db.recipes.find(r=>r.id===$('#recordRecipe').value);name=mode==='recipe'?r?.name:(old?.mode==='recipe'?old.name:(copiedMealName||items.map(i=>i.name).join('・')));if(!name||!checkRows(items)){alert('食材と使用量を入力してください');return}const same=old&&JSON.stringify(items)===JSON.stringify(old.ingredients);if(same){cost=old.cost;used=old.used||[];next=structuredClone(db)}else{const q=withDB(next,()=>quote(items));if(q.error||q.need.length){alert(q.error||'在庫が足りません：'+q.need.join('、'));return}cost=q.total;used=withDB(next,()=>consume(items))}}const fund=$('#fundSource').value;const sameIngredients=old&&JSON.stringify(items)===JSON.stringify(old.ingredients);const nutrition=mode==='direct'?{values:nread('directN'),missing:old?.batchId?(old.nutrition?.missing||{}):{}}:sameIngredients&&old.nutrition?old.nutrition:nmeal(items);if(mode==='direct'&&$('#nRememberDirect').checked){next.directNutritionPresets={...(next.directNutritionPresets||{}),[name]:{cost,values:nutrition.values}}}const rec={id:old?.id||uid(),date,meal,name,fund,cost:Math.round(cost),ingredients:items,used,nutrition,...(old?.batchId?{batchId:old.batchId}:{}),mode:mode==='ingredient'&&old?.mode==='recipe'?'recipe':mode,created:old?.created||Date.now()};next.records=next.records.filter(r=>r.id!==rec.id);next.records.push(rec);if(fund==='savings'&&(date>dateNow()||availableSavings(next,dateNow().slice(0,7))<0)){alert('節約貯金の残高を超えています。または未来の日付です。');return}if(!commit(next))return;resetRecord();switchTab('home');if(!old){$('#dogMessage').textContent='もぐもぐ！ ごちそうさま 🐾';animate('eat')}notice(old?'食事記録を更新しました':'食事を記録しました！')}
 function deleteRecord(id){let r=db.records.find(r=>r.id===id);if(!r||!confirm(`${r.name} の記録を取り消しますか？`))return;let next=structuredClone(db);let rec=next.records.find(x=>x.id===id);for(let u of rec.used||[]){let s=next.stocks.find(s=>s.id===u.stockId);if(s)s.remaining=Math.min(Number(s.qty),Number((Number(s.remaining)+Number(u.qty)).toFixed(8)))}if(rec.batchId){let b=(next.batches||[]).find(x=>x.id===rec.batchId);if(b)b.remaining++}next.records=next.records.filter(r=>r.id!==id);commit(next);notice('記録を取り消しました')}
 function importLegacy(d){if(!valid(d))throw Error('データ形式が違います');d.fixedItems=Array.isArray(d.fixedItems)?d.fixedItems:[];return d}
 const restoreBackupKey='mogumogu-before-restore-v1';
@@ -284,6 +292,7 @@ function initRestore(){
     if(!file)return;
     try{
       const next=importLegacy(JSON.parse(await file.text()));
+      restoreBudgetHistory(next,db,dateNow().slice(0,7));
       for(const list of [next.records,next.recipes,next.stocks,next.fixedItems,next.plans||[]]){
         if(!Array.isArray(list)||list.some(item=>!item||typeof item!=='object'))throw Error('データ形式が違います');
       }
@@ -295,7 +304,7 @@ function initRestore(){
       const latest=next.records.map(item=>item.date).filter(planDate).sort().at(-1);
       const syncMessage=restoreSyncMessage();
       pending={next,raw:localStorage.getItem(KEY),state:JSON.stringify(db),syncMessage};
-      $('#restoreSummary').textContent=`食事記録 ${next.records.length}件（最終記録日 ${latest||'なし'}）、献立 ${(next.plans||[]).length}件、レシピ ${next.recipes.length}件、在庫 ${next.stocks.length}件`;
+      $('#restoreSummary').textContent=`食事記録 ${next.records.length}件（最終記録日 ${latest||'なし'}）、献立 ${(next.plans||[]).length}件、レシピ ${next.recipes.length}件、在庫 ${next.stocks.length}件${next.budgetHistory?`、予算変更履歴 ${Object.keys(next.budgetHistory.changes).length}件`:''}`;
       $('#restoreSync').textContent=syncMessage;
       dialog.returnValue='cancel';
       dialog.showModal();
@@ -338,7 +347,33 @@ $('#weekChart').onclick=event=>{
   $('#weekChart [data-week-day="'+weekDay+'"]').focus({preventScroll:true});
 };
 $('#calPrev').onclick=()=>shiftMonth(-1);$('#calNext').onclick=()=>shiftMonth(1);$('#calendar').onclick=e=>{let b=e.target.closest('[data-cal]');if(b){selectedDay=b.dataset.cal;renderCalendar()}};
-$('#saveBudget').onclick=()=>{let n=Number($('#dailyBudget').value);if(!Number.isInteger(n)||n<=0){alert('1円以上の整数を入力してください');return}let next=structuredClone(db);next.budget=n;if(commit(next))notice('予算を保存しました')};
+$('#saveBudget').onclick=()=>{
+  const amount=Number($('#dailyBudget').value);
+  if(!Number.isSafeInteger(amount)||amount<=0){alert('1円以上の整数を入力してください');return;}
+  const month=dateNow().slice(0,7);
+  if(amount===budgetForMonth(db,month))return;
+  const next=structuredClone(db);
+  setMonthlyBudget(next,month,amount);
+  if(commit(next))notice('予算を保存しました');
+};
+$('#budgetMigrationForm').onsubmit=event=>{
+  event.preventDefault();
+  const month=dateNow().slice(0,7);
+  const next=structuredClone(db);
+  const previousFrom=$('#previousBudgetMonth').value;
+  const previousAmount=Number($('#previousBudgetAmount').value);
+  const currentFrom=$('#currentBudgetMonth').value;
+  if(!importBudgetHistory(next,previousFrom,previousAmount,currentFrom,month)){
+    alert('既存の履歴、適用月の順序、予算額を確認してください。');
+    return;
+  }
+  if(!confirm(`${previousFrom}から ${money(previousAmount)}/日、${currentFrom}から ${money(next.budget)}/日として、節約貯金を再計算しますか？`))return;
+  if(commit(next)){
+    event.target.reset();
+    $('#budgetHistoryPanel').open=true;
+    notice('予算の履歴を復元しました');
+  }
+};
 $('#exportData').onclick=()=>downloadBackup(JSON.stringify(db,null,2),`mogumogu-backup-${dateNow()}.json`);
 initRestore();
 
