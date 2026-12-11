@@ -523,3 +523,16 @@ footer { padding-top: 12px; }
 @media (prefers-reduced-motion: reduce) {
   .meter > div { transition: none; }
 }
+
+.nutrition-scope {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  background: #e1ede6;
+}
+.nutrition-scope button { min-height: 36px; padding: 3px 9px; border-color: transparent; background: transparent; font-size: .76rem; }
+.nutrition-scope button[aria-pressed="true"] { background: var(--surface); border-color: #d4e5da; }
+#nHomeComparison { margin: 6px 0 8px; }
+#nHomeScopeNote:empty { display: none; }
+.nutrition-summary dd.nutrient-percent { color: var(--ink); font-weight: 650; }
