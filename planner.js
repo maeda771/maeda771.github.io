@@ -30,9 +30,9 @@ function renderHomePlans() {
 function prepBlock(ps){const rows=prepTasks(ps);if(!rows.length)return '';return `<aside class="prep-panel" aria-label="事前準備"><h3>事前準備</h3>${rows.map(({p,line,i})=>`<label class="prep-task"><input type="checkbox" data-prep-id="${esc(p.id)}" data-prep-index="${i}" ${(p.prepDone||[]).includes(line)?'checked':''}><span><small>${esc(p.meal)}・${esc(p.name)}</small><span>${esc(line)}</span></span></label>`).join('')}</aside>`;}
 function planStatus(p,d=db){if(p.recordIds?.some(id=>d.records.some(r=>r.id===id)))return 'done';return p.status==='skipped'?'skipped':'pending';}
 function planParts(p){if(p.batchId){const b=(db.batches||[]).find(x=>x.id===p.batchId);if(!b)return {cost:null,nutrition:{values:{},missing:{}},warning:'作り置きが見つかりません'};const n=b.nutrition||{values:{},missing:{}};return {cost:Number(b.cost)*p.servings,nutrition:{values:Object.fromEntries(Object.entries(n.values||{}).map(([k,v])=>[k,v*p.servings])),missing:n.missing||{}},warning:b.remaining<p.servings?'作り置き不足':''};}const e=estimate(p.ingredients),q=quote(p.ingredients);return {cost:e.missing.length?null:Math.round(e.total),nutrition:nmeal(p.ingredients),warning:q.error||q.need?.join('、')||''};}
-function planRecord(next,p,actual){return withDB(next,()=>{if(planStatus(p,next)!=='pending')throw Error('この予定は処理済みです');if(actual.date>dateNow())throw Error('未来の食事はまだ記録できません');const a=planValidate(actual,true);let ids=[];if(a.batchId){const b=(next.batches||[]).find(x=>x.id===a.batchId);if(!b||b.remaining<a.servings)throw Error('作り置きが不足しています');for(let i=0;i<a.servings;i++){const id=uid();ids.push(id);next.records.push({id,date:a.date,meal:a.meal,name:a.name,fund:'normal',cost:Math.round(b.cost),ingredients:[],used:[],nutrition:structuredClone(b.nutrition||{values:{},missing:{}}),batchId:b.id,mode:'direct',created:Date.now()});}b.remaining-=a.servings;}else{const q=quote(a.ingredients);if(q.error||q.need.length)throw Error(q.error||'在庫不足：'+q.need.join('、'));const id=uid();ids.push(id);next.records.push({id,date:a.date,meal:a.meal,name:a.name,fund:'normal',cost:Math.round(q.total),ingredients:structuredClone(a.ingredients),used:consume(a.ingredients),nutrition:nmeal(a.ingredients),mode:'recipe',created:Date.now()});}p.recordIds=ids;p.actual=structuredClone(a);p.status='done';return ids;});}
+function planRecord(next,p,actual){return withDB(next,()=>{if(planStatus(p,next)!=='pending')throw Error('この予定は処理済みです');if(actual.date>dateNow())throw Error('未来の食事はまだ記録できません');const a=planValidate(actual,true);let ids=[];if(a.batchId){const b=(next.batches||[]).find(x=>x.id===a.batchId);if(!b||b.remaining<a.servings)throw Error('作り置きが不足しています');for(let i=0;i<a.servings;i++){const id=uid();ids.push(id);next.records.push({id,date:a.date,meal:a.meal,name:a.name,fund:'normal',cost:Math.round(b.cost),ingredients:[],used:[],nutrition:structuredClone(b.nutrition||{values:{},missing:{}}),batchId:b.id,mode:'direct',created:Date.now()});}b.remaining-=a.servings;}else{const q=quote(a.ingredients);if(q.error||q.need.length)throw Error(q.error||'在庫不足：'+q.need.join('、'));const id=uid();ids.push(id);next.records.push({id,date:a.date,meal:a.meal,name:a.name,fund:'normal',cost:Math.round(q.total),ingredients:structuredClone(a.ingredients),used:consume(a.ingredients,a.date),nutrition:nmeal(a.ingredients),mode:'recipe',created:Date.now()});}p.recordIds=ids;p.actual=structuredClone(a);p.status='done';return ids;});}
 function planShopping(list){let totals=new Map(),batches=new Map();for(const p of list.filter(p=>planStatus(p)==='pending')){if(p.batchId){batches.set(p.batchId,(batches.get(p.batchId)||0)+Number(p.servings));continue;}for(const i of p.ingredients){let k=foodKey(i);totals.set(k,{...i,qty:(totals.get(k)?.qty||0)+Number(i.qty)});}}let missing=[];for(const i of totals.values()){if(db.fixedItems.some(f=>foodKey(f)===foodKey(i)))continue;let remaining=stockLots(i.name,i.unit).reduce((n,s)=>n+Number(s.remaining),0),short=i.qty-remaining;if(short>1e-8)missing.push({...i,qty:Number(short.toFixed(6)),needed:i.qty,remaining});}for(const [id,num] of batches){let b=(db.batches||[]).find(x=>x.id===id),remaining=Number(b?.remaining||0);if(num>remaining)missing.push({name:b?.name||'作り置き（不明）',unit:'食',qty:num-remaining,needed:num,remaining,batch:true,batchId:id});}return missing;}
-let shoppingItems=[];
+let shortageItems=[];
 const shoppingKey='mogumogu-shopping-v1';
 let shoppingChecked=new Set();
 try{
@@ -42,18 +42,18 @@ function shoppingLine(item) {
   return `${item.batch?'作り置き：':''}${item.name}　不足 ${item.qty}${item.unit}（必要 ${item.needed}${item.unit}／在庫 ${item.remaining}${item.unit}）`;
 }
 function shoppingText() {
-  return shoppingItems.map(({item,key})=>(shoppingChecked.has(key)?'✓ ':'')+shoppingLine(item)).join('\n');
+  return shortageItems.map(({item,key})=>(shoppingChecked.has(key)?'✓ ':'')+shoppingLine(item)).join('\n');
 }
 function renderShopping(items,end) {
-  shoppingItems=items.map(item=>({item,key:JSON.stringify([planDay,end,item.batchId||null,item.name,item.unit,item.qty,item.needed,item.remaining])}));
+  shortageItems=items.map(item=>({item,key:JSON.stringify([planDay,end,item.batchId||null,item.name,item.unit,item.qty,item.needed,item.remaining])}));
   $('#planCopyShopping').disabled=!items.length;
-  $('#planShopping').innerHTML=shoppingItems.map(({item,key},index)=>`<div class="row shopping-item"><label><input type="checkbox" data-shopping-check="${index}" ${shoppingChecked.has(key)?'checked':''}> ${esc(shoppingLine(item))}</label>${item.batch?'':`<button type="button" data-shopping-buy="${index}">購入を登録</button>`}</div>`).join('')||'<p class="muted">選択期間の未実施献立に必要な在庫は足りています。</p>';
+  $('#planShopping').innerHTML=shortageItems.map(({item,key},index)=>`<div class="row shopping-item"><label><input type="checkbox" data-shopping-check="${index}" ${shoppingChecked.has(key)?'checked':''}> ${esc(shoppingLine(item))}</label>${item.batch?'':`<button type="button" data-shopping-buy="${index}">購入を登録</button>`}</div>`).join('')||'<p class="muted">選択期間の未実施献立に必要な在庫は足りています。</p>';
 }
 function initShopping() {
   const list=$('#planShopping');
   list.onchange=event=>{
     if(!event.target.matches('[data-shopping-check]'))return;
-    const {key}=shoppingItems[Number(event.target.dataset.shoppingCheck)];
+    const {key}=shortageItems[Number(event.target.dataset.shoppingCheck)];
     if(event.target.checked)shoppingChecked.add(key);
     else shoppingChecked.delete(key);
     try{sessionStorage.setItem(shoppingKey,JSON.stringify([...shoppingChecked].slice(-250)));}catch{}
@@ -61,21 +61,8 @@ function initShopping() {
   list.onclick=event=>{
     const button=event.target.closest('[data-shopping-buy]');
     if(!button)return;
-    const {item}=shoppingItems[Number(button.dataset.shoppingBuy)];
-    switchTab('stock');
-    $('#stockForm').reset();
-    nset('stockN');
-    $('#stockNBasis').value=100;
-    $('#stockNSource').value='';
-    $('#nExisting').value='';
-    $('#stockName').value=item.name;
-    const units=$('#stockUnit');
-    if(!Array.from(units.options).some(option=>option.value===item.unit))units.add(new Option(item.unit,item.unit));
-    units.value=item.unit;
-    $('#stockDate').value=dateNow();
-    stockKind();
-    $('#stockForm').scrollIntoView({block:'start'});
-    $('#stockQty').focus();
+    const {item}=shortageItems[Number(button.dataset.shoppingBuy)];
+    startStockPurchase(item,item.qty);
   };
 }
 let planDay="",planEdit=null,planEating=false,planView='day';

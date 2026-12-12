@@ -47,8 +47,8 @@
       if(row&&row.device_id!==id){setPrefs({...prefs,enabled:false});throw Error('別の端末が共有元です。古いデータで上書きしないよう停止しました。');}
       const revision=crypto.randomUUID(), updated_at=new Date().toISOString();
       let result;
-      if(row)result=check(await client.from('mogumogu_share').update({payload,revision,updated_at}).eq('user_id',owner).eq('device_id',id).eq('revision',row.revision).select('updated_at').maybeSingle());
-      else result=check(await client.from('mogumogu_share').insert({user_id:owner,device_id:id,payload,revision,updated_at}).select('updated_at').single());
+      if(row)result=check(await client.from('mogumogu_share').update({payload:{...payload,sharedAt:updated_at},revision,updated_at}).eq('user_id',owner).eq('device_id',id).eq('revision',row.revision).select('updated_at').maybeSingle());
+      else result=check(await client.from('mogumogu_share').insert({user_id:owner,device_id:id,payload:{...payload,sharedAt:updated_at},revision,updated_at}).select('updated_at').single());
       if(!result)throw Error('共有中に更新が競合しました。再読み込みしてから再試行してください。');
       lastSent=serialized;status('✅ 自動共有済み：'+new Date(result.updated_at).toLocaleString('ja-JP'));
     }catch(e){status('⚠️ 共有できませんでした：'+e.message+'（端末内の記録は保持）');}

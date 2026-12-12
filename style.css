@@ -536,3 +536,49 @@ footer { padding-top: 12px; }
 #nHomeComparison { margin: 6px 0 8px; }
 #nHomeScopeNote:empty { display: none; }
 .nutrition-summary dd.nutrient-percent { color: var(--ink); font-weight: 650; }
+
+.home-dashboard > .home-notices { grid-area: notices; display: none; gap: 10px; padding: 0; background: transparent; }
+.home-dashboard:has(.home-notices > :not([hidden])) > .home-notices { display: grid; }
+.home-notices:has(> div:nth-child(2):not([hidden])):has(> div:first-child:not([hidden])) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.home-notices > div { min-width: 0; padding: clamp(13px, 1.65vw, 21px); border-radius: var(--radius); background: var(--surface); }
+.home-notices > [hidden] { display: none; }
+.home-notices > .home-shopping { background: #f1f8fc; border: 1px solid #dbeaf1; }
+.home-notices > .home-stock-reminders { background: #fbf7ec; }
+.home-stock-reminders summary { cursor: pointer; font-weight: 650; }
+#stockReminderCount { color: var(--muted); font-size: .8rem; }
+.shopping-date h3 { margin: 11px 0 5px; }
+.shopping-plan-row { display: grid; gap: 3px; border-top: 1px solid var(--line); padding: 8px 0; overflow-wrap: anywhere; }
+.shopping-plan-row label, .inline-check { display: flex; align-items: center; gap: 8px; margin: 0; min-height: 35px; }
+.shopping-plan-row input[type="checkbox"], .inline-check input { width: 20px; height: 20px; flex: none; margin: 0; }
+.inline-check { margin-top: 10px; }
+.shopping-plan-row button, .lot-row button { min-height: 36px; padding: 4px 8px; font-size: .78rem; }
+.shopping-advice { color: #704f21; }
+.lot-list { display: grid; gap: 6px; margin-top: 5px; }
+.lot-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; border-top: 1px solid var(--line); padding-top: 5px; font-size: .82rem; }
+.food-row .info { flex: 1; }
+#lotEditError:not(:empty), #discardError:not(:empty), #shoppingError:not(:empty) { color: var(--danger); }
+
+
+.home-dashboard:has(.home-notices > :not([hidden])) {
+  grid-template-areas: "today savings plan" "today month plan" "notices notices notices" "nutrition nutrition recent" "trend trend recent" "calendar calendar history" "monthly monthly history";
+}
+#stockReminderList .item { flex-wrap: wrap; }
+#stockReminderList button { white-space: nowrap; }
+@media (max-width: 960px) {
+  .home-dashboard:has(.home-notices > :not([hidden])) {
+    grid-template-areas: "today savings" "today month" "plan plan" "notices notices" "nutrition nutrition" "trend trend" "calendar calendar" "recent history" "monthly monthly";
+  }
+}
+@media (max-width: 600px) {
+  .home-dashboard:has(.home-notices > :not([hidden])) {
+    grid-template-areas: "today savings" "today month" "plan plan" "notices notices" "nutrition nutrition" "trend trend" "calendar calendar" "recent recent" "history history" "monthly monthly";
+  }
+  .home-notices:has(> div:nth-child(2):not([hidden])):has(> div:first-child:not([hidden])) { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 355px) {
+  .home-dashboard:has(.home-notices > :not([hidden])) {
+    grid-template-areas: "today" "savings" "month" "plan" "notices" "nutrition" "trend" "calendar" "recent" "history" "monthly";
+  }
+}
+
+#lotOpenedStorageWrap[hidden], #lotYogurtGuideWrap[hidden] { display: none; }
