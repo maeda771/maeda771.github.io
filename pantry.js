@@ -3,14 +3,14 @@
 const storageMethods=['常温','冷蔵','冷凍','不明'];
 const stockRules=[
   [/冷凍|^(白ごはん|ディナーロール)$/,'冷凍',''],
-  [/パスタ麺|乾燥パスタ|乾麺|未開封.*缶/,'常温',''],
+  [/パスタ麺|乾燥パスタ|乾麺/,'常温',''],
   [/鶏.*肉|鶏胸|鶏むね|ひき肉|挽肉|ミンチ/,'冷蔵','meat'],
   [/生魚|刺身|生鮭|生サバ|生さば/,'冷蔵','fish'],
   [/牛乳/,'冷蔵','milk'],
   [/千切りキャベツ/,'冷蔵','cabbage'],
   [/豆腐/,'冷蔵','tofu'],
   [/ヨーグルト/,'冷蔵','yogurt'],
-  [/缶詰/,'常温','can'],
+  [/缶詰|(?:サバ|さば|鯖|ツナ|いわし|イワシ|さんま|サンマ|コーン|トマト|鯛|明太子)缶/,'常温','can'],
 ];
 const stockRule=name=>stockRules.find(([pattern])=>pattern.test(name));
 const stockStorageDefault=name=>stockRule(name)?.[1]||'不明';
@@ -62,7 +62,7 @@ function moveStockStorage(state,id,method,date,quantity){
   if(opening)target.opened={...opening};
   const from=target.storageMethod||'不明';
   target.storageMethod=method;
-  const beforeFreezing=method==='冷凍'&&stockReminder({...target,storageMethod:from},date,state)?.kind==='check';
+  const beforeFreezing=method==='冷凍'&&stockNeedsStorageReview({...target,storageMethod:from},date,state);
   target.storageHistory=[...(target.storageHistory||[]),{date,from,to:method,...(beforeFreezing?{reviewBeforeFreeze:true}:{})}];
 }
 
@@ -78,7 +78,7 @@ function restoreStockUse(lot,quantity){
   lot.remaining=Math.min(capacity,stockNumber(Number(lot.remaining)+Number(quantity)));
 }
 
-function stockReminder(lot,today,state=db){
+function stockReminder(lot,today,state=db,{upcomingLabel=true}={}){
   if(!(Number(lot.remaining)>0)||lot.date>today)return null;
   const method=lot.storageMethod||'不明';
   const rule=stockRule(lot.name);
@@ -94,7 +94,7 @@ function stockReminder(lot,today,state=db){
     return lastTransition?.reviewBeforeFreeze
       ?{kind:'check',message:'冷凍前に確認が必要な状態でした。冷凍前の保存状態と商品表示を確認してください。'}:null;
   }
-  if(planDate(productDate)&&productDate===planShift(today,1)){
+  if(upcomingLabel&&planDate(productDate)&&productDate===planShift(today,1)){
     return {kind:'check',reason:'product-date',message:dateLabel+'は明日です。記載された保存条件を確認してください。'};
   }
   if(method==='不明'&&(rule?.[1]==='冷蔵'||opening||productDate)){
@@ -139,6 +139,12 @@ function stockReminder(lot,today,state=db){
   if(first==null||today<planShift(start,first))return null;
   if(today>planShift(start,last))return {kind:'guide',reason:'use-guide',message:`使い切り目安（${basis}）を過ぎました。商品表示と保存状態を確認してください。`};
   return {kind:'soon',reason:'use-guide',message:`使い切り目安（${basis}）です。商品表示と保存状態を優先してください。`};
+}
+
+function stockNeedsStorageReview(lot,date,state){
+  if(!lot.storageMethod||lot.storageMethod==='不明')return true;
+  const reminder=stockReminder(lot,date,state,{upcomingLabel:false});
+  return reminder?.kind==='check'||reminder?.kind==='guide';
 }
 
 function stockLotLabel(lot){

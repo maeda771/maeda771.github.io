@@ -52,7 +52,7 @@ function shoppingForecast(state,today){
   const tickets=shoppingItemsOf(state).filter(item=>!item.deleted&&!item.purchased);
   const ranked=[...tickets].sort((a,b)=>a.useUntil.localeCompare(b.useUntil)||a.purchaseDate.localeCompare(b.purchaseDate)||a.id.localeCompare(b.id));
   const ticketGroups=new Map();
-  const forecasts=new Map(tickets.map(item=>[item.id,{needed:0,stock:0,projected:0,shortage:0,uncovered:0}]));
+  const forecasts=new Map(tickets.map(item=>[item.id,{needed:0,stock:0,projected:0,shortage:0,uncovered:0,storageReview:false}]));
   for(const ticket of ranked){
     const key=foodKey(ticket);
     if(!ticketGroups.has(key))ticketGroups.set(key,[]);
@@ -64,7 +64,7 @@ function shoppingForecast(state,today){
   const events=[];
   for(const lot of state.stocks){
     if(Number(lot.remaining)>0&&lot.date<=maxDay&&ticketGroups.has(foodKey(lot))){
-      events.push({date:lot.date<today?today:lot.date,stock:true,key:foodKey(lot),qty:Number(lot.remaining)});
+      events.push({date:lot.date<today?today:lot.date,stock:true,key:foodKey(lot),lot});
     }
   }
   const batches=new Map((state.batches||[]).map(batch=>[batch.id,{batch,remaining:Number(batch.remaining)||0}]));
@@ -89,20 +89,36 @@ function shoppingForecast(state,today){
   events.sort((a,b)=>a.date.localeCompare(b.date)||Number(!!b.stock)-Number(!!a.stock));
   const projected=new Map();
   for(const event of events){
-    const actual=inventory.get(event.key)||0;
-    if(event.stock){inventory.set(event.key,actual+event.qty);continue;}
+    const lots=inventory.get(event.key)||[];
+    if(event.stock){
+      lots.push({lot:event.lot,remaining:Number(event.lot.remaining)});
+      inventory.set(event.key,lots);
+      continue;
+    }
     const candidates=ticketGroups.get(event.key);
     const ticket=candidates.find(item=>item.purchaseDate<=event.date&&item.useFrom<=event.date&&event.date<=item.useUntil);
     const row=ticket&&forecasts.get(ticket.id);
-    const stock=Math.min(actual,event.qty);
-    inventory.set(event.key,actual-stock);
-    let demand=stockNumber(event.qty-stock);
-    if(row){row.needed+=event.qty;row.stock+=stock;}
+    let demand=event.qty,needsStorageReview=false;
+    if(row)row.needed+=event.qty;
+    for(const entry of lots){
+      if(!demand)break;
+      if(!entry.remaining)continue;
+      if(stockNeedsStorageReview(entry.lot,event.date,state)){needsStorageReview=true;continue;}
+      const used=Math.min(entry.remaining,demand);
+      entry.remaining=stockNumber(entry.remaining-used);
+      demand=stockNumber(demand-used);
+      if(row)row.stock+=used;
+    }
     // Prior packages may leave stock for other windows. A ticket's own projected
     // quantity never reduces its shortage or makes that purchase appear unnecessary.
     for(const item of candidates){
       if(item===ticket||item.useUntil>=event.date)continue;
       const left=projected.get(item.id)||0;
+      const rule=stockRule(item.name);
+      if(left&&demand&&(rule?.[1]!=='常温'||rule[2]==='can')){
+        needsStorageReview=true;
+        continue;
+      }
       const used=Math.min(left,demand);
       projected.set(item.id,stockNumber(left-used));
       demand=stockNumber(demand-used);
@@ -110,6 +126,7 @@ function shoppingForecast(state,today){
       if(!demand)break;
     }
     if(row){
+      if(needsStorageReview&&demand)row.storageReview=true;
       const before=row.shortage;
       row.shortage=stockNumber(before+demand);
       // Project only quantities in the saved shopping plan, even when the
@@ -122,13 +139,14 @@ function shoppingForecast(state,today){
     }else if(demand){
       const next=candidates.find(item=>item.useUntil>=event.date)||candidates.at(-1);
       forecasts.get(next.id).uncovered+=demand;
+      if(needsStorageReview)forecasts.get(next.id).storageReview=true;
     }
   }
   for(const ticket of tickets){
     const row=forecasts.get(ticket.id);
     for(const key of ['needed','stock','projected','uncovered'])row[key]=stockNumber(row[key]);
     row.suggested=row.shortage===0?0:ticket.packageQty?stockNumber(Math.ceil(row.shortage/ticket.packageQty-1e-9)*ticket.packageQty):null;
-    row.review=row.uncovered>0||row.shortage>ticket.qty||(row.suggested!=null&&row.suggested>ticket.qty)
+    row.review=row.storageReview||row.uncovered>0||row.shortage>ticket.qty||(row.suggested!=null&&row.suggested>ticket.qty)
       ||ticket.useUntil<today||(row.needed===0&&ticket.useFrom<=today);
   }
   return forecasts;
@@ -139,7 +157,8 @@ function shoppingCardRow(item,forecast,manage){
   const needs=forecast?.needed
     ?`必要 ${forecast.needed} ・ 在庫 ${forecast.stock}${forecast.projected?` ＋ 見込み ${forecast.projected}`:''} ・ 不足 ${forecast.shortage}${item.unit}`
     :'';
-  const advice=forecast?.review?'買い物計画の見直しが必要です。':
+  const advice=forecast?.storageReview?'保存状態・期限を確認する分は見込み在庫から除外しました。買い物計画を見直してください。':
+    forecast?.review?'買い物計画の見直しが必要です。':
     forecast?.needed&&forecast.shortage===0?'購入不要の見込みです。':
     forecast&&!forecast.needed?'使用期間内にこの買い物予定へ割り当てられた献立はありません。':'';
   const recommendation=forecast?.suggested>0?`パッケージ換算 ${forecast.suggested}${item.unit}`:'';
