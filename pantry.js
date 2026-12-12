@@ -85,16 +85,17 @@ function stockReminder(lot,today,state=db){
   const opening=stockOpening(lot,state);
   const lastTransition=lot.storageHistory?.at(-1);
   const productDate=lot.productDate;
-  // Package dates may refer to unopened goods stored under the label's conditions.
+  const dateLabel=lot.productDateKind||'商品表示の期限';
   if(planDate(productDate)&&productDate<=today){
-    return {kind:'check',message:'商品表示の期限 '+productDate+'。保存条件と開封状態を確認してください。'};
+    const timing=productDate<today?'を過ぎています':'は今日です';
+    return {kind:'check',reason:'product-date',message:`${dateLabel}（${productDate}）${timing}。保存条件と開封状態を確認してください。`};
   }
   if(method==='冷凍'){
     return lastTransition?.reviewBeforeFreeze
       ?{kind:'check',message:'冷凍前に確認が必要な状態でした。冷凍前の保存状態と商品表示を確認してください。'}:null;
   }
   if(planDate(productDate)&&productDate===planShift(today,1)){
-    return {kind:'check',message:'商品表示の期限が明日です。記載された保存条件を確認してください。'};
+    return {kind:'check',reason:'product-date',message:dateLabel+'は明日です。記載された保存条件を確認してください。'};
   }
   if(method==='不明'&&(rule?.[1]==='冷蔵'||opening||productDate)){
     return {kind:'check',message:'保存状態が不明です。商品表示と実際の保存状態を確認してください。'};
@@ -109,29 +110,42 @@ function stockReminder(lot,today,state=db){
     return {kind:'check',message:'通常は冷蔵する食材です。保存状態と商品表示を確認してください。'};
   }
   const type=rule?.[2];
-  let checkFrom=null, reviewAfter=null;
-  if(method==='冷蔵'&&type==='meat'){
-    checkFrom=planShift(lot.date,1);
-    reviewAfter=planShift(lot.date,2);
-  }else if(method==='冷蔵'&&type==='fish'){
-    checkFrom=lot.date;
-    reviewAfter=planShift(lot.date,1);
-  }else if(method==='冷蔵'&&opening&&['milk','cabbage','tofu','can','yogurt'].includes(type)){
-    checkFrom=planShift(opening.date,type==='milk'?2:0);
-    reviewAfter=planShift(opening.date,type==='milk'?3:1);
-  }else if(opening&&type==='can'){
-    return {kind:'check',message:'開封した缶詰です。開封後の保存条件と商品表示を確認してください。'};
+  if(method!=='冷蔵'){
+    if(opening&&type==='can')return {kind:'check',message:'開封後の缶詰です。清潔な別容器への移し替えと冷蔵状態を確認してください。'};
+    return null;
   }
-  if(!checkFrom||today<checkFrom)return null;
-  if(today>=reviewAfter)return {kind:'check',message:'一般的な管理目安を過ぎています。食べる前に商品表示と保存状態を確認してください。'};
-  return {kind:'soon',message:type==='yogurt'?'開封済みです。メーカーの案内を確認してください。':'使い切りの確認時期です。商品表示・保存状態を優先してください。'};
+  // A valid package date takes priority when there is no opening record.
+  if(!opening&&planDate(productDate))return null;
+  let start=lot.date, first, last, basis;
+  if(type==='meat'){first=1;last=2;basis='購入後1〜2日';}
+  if(type==='fish'){first=1;last=1;basis='購入翌日';}
+  if(opening&&['milk','yogurt','tofu','can','cabbage'].includes(type)){
+    start=opening.date;
+    if(type==='milk'){first=3;last=3;basis='開封後3日';}
+    if(type==='tofu'){first=1;last=1;basis='開封当日〜翌日';}
+    if(type==='yogurt'){
+      const days=lot.yogurtGuideDays??(/明治.*ブルガリア|^ブルガリアヨーグルト/.test(lot.name)?2:null);
+      if(days==null)return today>start?{kind:'check',message:'開封後の目安は商品ごとに異なります。メーカーの案内を確認してください。'}:null;
+      first=days;last=days;basis=`商品別の開封後${days}日`;
+    }
+    if(type==='can'||type==='cabbage'){
+      if(!lot.openedStorageConfirmed)return today>start?{kind:'check',message:type==='can'
+        ?'開封後は清潔な別容器に移して冷蔵したか確認してください。'
+        :'開封後は密閉して冷蔵したか確認してください。'}:null;
+      first=1;last=type==='can'?2:1;
+      basis=type==='can'?'移し替え・冷蔵後、開封から1〜2日':'密閉冷蔵で開封翌日（アプリ独自の目安）';
+    }
+  }
+  if(first==null||today<planShift(start,first))return null;
+  if(today>planShift(start,last))return {kind:'guide',reason:'use-guide',message:`使い切り目安（${basis}）を過ぎました。商品表示と保存状態を確認してください。`};
+  return {kind:'soon',reason:'use-guide',message:`使い切り目安（${basis}）です。商品表示と保存状態を優先してください。`};
 }
 
 function stockLotLabel(lot){
   const opening=stockOpening(lot);
   return [lot.storageMethod||'保存不明',
     opening?`${opening.kind==='confirmed'?'開封日':'開封推定'} ${opening.date}`:'',
-    lot.productDate?`商品表示 ${lot.productDate}`:'',
+    lot.productDate?`${lot.productDateKind||'商品表示'} ${lot.productDate}`:'',
   ].filter(Boolean).join(' ・ ');
 }
 
@@ -178,6 +192,13 @@ function initPantry(){
     $('#lotOpening').min=lot.date;
     $('#lotOpening').max=dateNow();
     $('#lotProductDate').value=lot.productDate||'';
+    $('#lotProductDateKind').value=lot.productDateKind||'';
+    const type=stockRule(lot.name)?.[2];
+    $('#lotYogurtGuideWrap').hidden=type!=='yogurt';
+    $('#lotYogurtGuideDays').value=lot.yogurtGuideDays??'';
+    $('#lotOpenedStorageWrap').hidden=!['can','cabbage'].includes(type);
+    $('#lotOpenedStorageText').textContent=type==='can'?'清潔な別容器に移して冷蔵した':'密閉して冷蔵した';
+    $('#lotOpenedStorage').checked=lot.openedStorageConfirmed===true;
     $('#lotPurchasePrice').value=Number(lot.price);
     $('#lotPurchaseQty').value=Number(lot.qty);
     $('#lotEditError').textContent='';
@@ -189,6 +210,12 @@ function initPantry(){
     const next=structuredClone(db),lot=next.stocks.find(item=>item.id===selectedLot);
     if(!lot||JSON.stringify(lot)!==lotSnapshot){$('#lotEditError').textContent='在庫が更新されています。開き直してください';return;}
     const opening=$('#lotOpening').value,productDate=$('#lotProductDate').value;
+    const productDateKind=productDate?$('#lotProductDateKind').value||null:null;
+    const yogurtInput=$('#lotYogurtGuideDays').value;
+    const yogurtGuideDays=yogurtInput===''?null:Number(yogurtInput);
+    const openedStorageConfirmed=$('#lotOpenedStorage').checked;
+    const guidanceChanged=productDateKind!==(lot.productDateKind??null)
+      ||yogurtGuideDays!==(lot.yogurtGuideDays??null)||openedStorageConfirmed!==(lot.openedStorageConfirmed===true);
     const openingChanged=opening!==(lot.opened?.kind==='confirmed'?lot.opened.date:'');
     const method=$('#lotMethod').value;
     const partial=$('#lotPartial').checked;
@@ -198,8 +225,9 @@ function initPantry(){
     try{
       if(opening&&(opening<lot.date||opening>dateNow()||!planDate(opening)))throw Error('開封日を確認してください');
       if(productDate&&!planDate(productDate))throw Error('商品表示の期限を確認してください');
+      if(yogurtGuideDays!=null&&(!Number.isInteger(yogurtGuideDays)||yogurtGuideDays<1||yogurtGuideDays>365))throw Error('メーカーの目安は1〜365日の整数で入力してください');
       if(!Number.isFinite(newQty)||newQty<=0||newQty<originalQty-Number(lot.remaining)||$('#lotPurchasePrice').value===''||!Number.isFinite(newPrice)||newPrice<0)throw Error('購入時の数量・金額を確認してください');
-      if(partial&&(method===(lot.storageMethod||'不明')||openingChanged||productDate!==(lot.productDate||'')||newQty!==originalQty||newPrice!==Number(lot.price))){
+      if(partial&&(method===(lot.storageMethod||'不明')||openingChanged||guidanceChanged||productDate!==(lot.productDate||'')||newQty!==originalQty||newPrice!==Number(lot.price))){
         throw Error('一部の保存方法を変えるときは、保存方法と移す数量だけを変更してください');
       }
       if(newQty!==originalQty)lot.remaining=stockNumber(Number(lot.remaining)+newQty-originalQty);
@@ -209,6 +237,9 @@ function initPantry(){
       else if(openingChanged)lot.opened={date:lot.opened.date,kind:'estimated'};
       if(productDate)lot.productDate=productDate;
       else if(Object.hasOwn(lot,'productDate'))lot.productDate=null;
+      if(productDateKind||Object.hasOwn(lot,'productDateKind'))lot.productDateKind=productDateKind;
+      if(yogurtGuideDays!=null||Object.hasOwn(lot,'yogurtGuideDays'))lot.yogurtGuideDays=yogurtGuideDays;
+      if(openedStorageConfirmed||Object.hasOwn(lot,'openedStorageConfirmed'))lot.openedStorageConfirmed=openedStorageConfirmed;
       if(method!==(lot.storageMethod||'不明'))moveStockStorage(next,selectedLot,method,$('#lotMoveDate').value,partial?quantity:Number(lot.remaining));
       if(commit(next)){lotDialog.close();notice('在庫を更新しました');}
     }catch(error){$('#lotEditError').textContent=error.message;}
@@ -260,7 +291,7 @@ function shareStockLots(today){
   return db.stocks.filter(lot=>Number(lot.remaining)>0).map(lot=>({
     id:lot.id,name:lot.name,unit:lot.unit,purchasedOn:lot.date,remaining:Number(lot.remaining),
     storageMethod:lot.storageMethod||'不明',storageHistory:lot.storageHistory||[],
-    productDate:lot.productDate||null,opened:stockOpening(lot),reminder:stockReminder(lot,today),
+    productDate:lot.productDate||null,productDateKind:lot.productDateKind||null,yogurtGuideDays:lot.yogurtGuideDays??null,openedStorageConfirmed:lot.openedStorageConfirmed===true,opened:stockOpening(lot),reminder:stockReminder(lot,today),
   }));
 }
 
@@ -271,12 +302,15 @@ function validPantryState(state){
     &&(lot.opened==null||(planDate(lot.opened.date)&&['confirmed','estimated'].includes(lot.opened.kind)))
     &&(lot.storageHistory==null||(Array.isArray(lot.storageHistory)&&lot.storageHistory.every(event=>event&&planDate(event.date)&&storageMethods.includes(event.from)&&storageMethods.includes(event.to))))
     &&(lot.productDate==null||planDate(lot.productDate))
+    &&(lot.productDateKind==null||['消費期限','賞味期限'].includes(lot.productDateKind))
+    &&(lot.yogurtGuideDays==null||(Number.isInteger(lot.yogurtGuideDays)&&lot.yogurtGuideDays>=1&&lot.yogurtGuideDays<=365))
+    &&(lot.openedStorageConfirmed==null||typeof lot.openedStorageConfirmed==='boolean')
     &&(lot.discardedQty==null||(Number.isFinite(lot.discardedQty)&&lot.discardedQty>=0)))
     &&(state.batches==null||(Array.isArray(state.batches)&&state.batches.every(batch=>batch&&
       (batch.discardedQty==null||(Number.isFinite(batch.discardedQty)&&batch.discardedQty>=0)))));
 }
 
-const protectedLotFields=['storageMethod','opened','productDate','storageHistory','discardedQty'];
+const protectedLotFields=['storageMethod','opened','productDate','productDateKind','yogurtGuideDays','openedStorageConfirmed','storageHistory','discardedQty'];
 
 function pantrySyncBaseline(state){
   return {

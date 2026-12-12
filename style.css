@@ -580,3 +580,5 @@ footer { padding-top: 12px; }
     grid-template-areas: "today" "savings" "month" "plan" "notices" "nutrition" "trend" "calendar" "recent" "history" "monthly";
   }
 }
+
+#lotOpenedStorageWrap[hidden], #lotYogurtGuideWrap[hidden] { display: none; }

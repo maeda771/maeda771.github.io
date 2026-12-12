@@ -140,3 +140,37 @@ test('switching an uncertain lot into cold storage does not establish past safet
   context.moveStockStorage(state, 'raw', '冷凍', '2026-12-12', 200);
   assert.match(context.stockReminder(lot,'2026-12-12',state).message,/冷凍前/);
 });
+
+test('refrigerated guidance begins at the requested date and is read-only', () => {
+  const state = base();
+  const lot = { date:'2026-12-08',remaining:1,storageMethod:'冷蔵',opened:{date:'2026-12-09',kind:'confirmed'} };
+  for(const [name, fields, before, due] of [
+    ['鶏胸肉',{opened:null},'2026-12-08','2026-12-09'],
+    ['牛乳',{},'2026-12-11','2026-12-12'],
+    ['明治ブルガリアヨーグルト',{},'2026-12-10','2026-12-11'],
+    ['別のヨーグルト',{yogurtGuideDays:4},'2026-12-12','2026-12-13'],
+    ['豆腐',{},'2026-12-09','2026-12-10'],
+    ['缶詰',{openedStorageConfirmed:true},'2026-12-09','2026-12-10'],
+    ['千切りキャベツ',{openedStorageConfirmed:true},'2026-12-09','2026-12-10'],
+  ]){
+    const input={...lot,name,...fields};
+    const snapshot=JSON.stringify(input);
+    assert.equal(context.stockReminder(input,before,state),null,name);
+    assert.equal(context.stockReminder(input,due,state).reason,'use-guide',name);
+    assert.equal(JSON.stringify(input),snapshot);
+  }
+  assert.equal(context.stockReminder({...lot,name:'缶詰'},'2026-12-10',state).kind,'check');
+});
+
+test('product dates take priority and differ from exceeded use guidance', () => {
+  const state = base();
+  const lot={name:'鶏胸肉',date:'2026-12-08',remaining:1,storageMethod:'冷蔵'};
+  const packaged={...lot,productDate:'2026-12-13',productDateKind:'消費期限'};
+  assert.equal(context.stockReminder(packaged,'2026-12-11',state),null);
+  const expired=context.stockReminder(packaged,'2026-12-14',state);
+  assert.equal(expired.reason,'product-date');
+  assert.match(expired.message,/消費期限.*過ぎ/);
+  const guide=context.stockReminder(lot,'2026-12-11',state);
+  assert.equal(guide.reason,'use-guide');
+  assert.match(guide.message,/使い切り目安.*過ぎ/);
+});

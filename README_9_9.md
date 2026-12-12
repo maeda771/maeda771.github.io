@@ -10,18 +10,26 @@
 
 ## 使い切り目安
 
-目安は商品表示とは別に表示します。生肉・魚は購入日、牛乳などは開封日または開封推定日を使います。ヨーグルト、解凍後、商品表示の期限に達した食品や保存状態が不明な食品については、商品表示や実際の保存状態の確認を促します。冷凍によって冷凍前の状態が改善したという判定はしません。
+商品表示の期限（消費期限・賞味期限・種類不明）と、使い切りの目安を区別します。未開封の食品は商品表示の期限と保存条件を優先します。目安を過ぎても残量は自動で変わりません。
 
-このPRの初期値は指示書の案を基にしたレビュー用です。クラウド環境のアクセス制限で下記の一次資料を直接確認できなかったため、ルールの一次資料との照合は未完了です。
+| 食品 | 冷蔵時の目安と通知 |
+|---|---|
+| 生の鶏肉・ひき肉 | 購入後1〜2日。購入当日は通知しません |
+| 牛乳 | 開封後3日。メーカー案内の2〜3日を基に、アプリの通知は3日目から |
+| ヨーグルト | 商品別に任意設定。明治ブルガリアは開封後2日を初期値とします |
+| 豆腐 | 開封当日〜翌日。通知は翌日から |
+| 缶詰 | 清潔な別容器へ移し替えて冷蔵した場合、開封後1〜2日 |
+| 千切りキャベツ | 密閉冷蔵した場合、開封翌日をアプリ独自の目安とします |
 
-- [農林水産省 家庭での食中毒予防](https://www.maff.go.jp/j/syouan/seisaku/foodpoisoning/house/)
-- [FoodSafety.gov 冷蔵・冷凍保存のガイド](https://www.foodsafety.gov/food-safety-charts/cold-food-storage-charts)
-- [明治 お客様サポート](https://www.meiji.co.jp/support/)
+缶詰と千切りキャベツはロット編集で保存条件を記録できます。条件が未確認の場合は日数で安全性を判定せず、保存状態の確認を促します。以下は指示書に挙げられた参照先です。クラウドのプロキシで各ページの取得が拒否されたため、このPRでの一次資料の本文照合は未完了です。
+
+- [明治の保存方法](https://www.meiji.co.jp/meiji-shokuiku/know/keep/) · [ヨーグルト辞典](https://www.meiji.co.jp/yogurtlibrary/style/dictionary/)
+- [辻豆腐店](https://www.tsuji-tofu.co.jp/faq.php) · [伊藤食品](https://www.ito-foods.co.jp/faq/) · [極洋](https://www.kyokuyo.co.jp/inquiry/faq/index.html) · [サラダクラブ](https://www.saladclub.jp/faq/)
 
 ## 保存と同期
 
 - 全データの `shoppingPlans` に購入予定を保存します。各項目には `id`、`version`、`purchaseDate`、`name`、`qty`、`unit`、`useFrom`、`useUntil`、`packageQty`（不明ならnull）、`memo`、`purchased` があります。削除済みの項目は `id`、`version`、`deleted: true` のみ保持します。
-- `stocks` のロットに任意の `storageMethod`、`storageHistory`（日付、変更前後、冷凍前の確認が必要だった場合の印）、`opened: {date, kind}`（`estimated` または `confirmed`）、`productDate`、`discardedQty` を追加します。作り置きに作成時の `used` と任意の `discardedQty` を追加します。表示用の不足量・目安は保存せず、現在のデータから計算します。
+- `stocks` のロットに任意の `storageMethod`、`storageHistory`（日付、変更前後、冷凍前の確認が必要だった場合の印）、`opened: {date, kind}`（`estimated` または `confirmed`）、`productDate`、`productDateKind`、`yogurtGuideDays`、`openedStorageConfirmed`、`discardedQty` を追加します。作り置きに作成時の `used` と任意の `discardedQty` を追加します。表示用の不足量・目安は保存せず、現在のデータから計算します。
 - localStorage・バックアップ・Supabaseの完全同期で、既存のJSONの追加項目として保持します。旧形式のバックアップは新しい情報を失わない場合に復元できます。更新済みの端末は新しい情報が欠ける同期を停止します。旧版でのクラウドの強制上書きには新版の保護が働かないため、同期に使う端末を更新してください。
 - Supabaseのテーブル、認証、条件付きリビジョン更新はそのままです。買い物予定のコマンドはサーバーが対象リビジョンを受理したときに適用します。同期中に他の変更が入った場合は再読み込みまたは既存の競合解決が必要になることがあります。
 
